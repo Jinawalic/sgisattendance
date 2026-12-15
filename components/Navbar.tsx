@@ -183,11 +183,10 @@ export default function Navbar({
                 setIsProfileOpen(false);
               }}
               aria-label="Toggle search"
-              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
-                isMobileSearchVisible
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                  : 'border-slate-200 bg-white text-slate-700'
-              }`}
+              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${isMobileSearchVisible
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-white text-slate-700'
+                }`}
             >
               <Search className="w-4 h-4" />
             </button>
@@ -283,11 +282,10 @@ export default function Navbar({
                 }}
                 title="Gate Attendance Alerts"
                 aria-label="Gate Attendance Alerts"
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center relative transition-colors shrink-0 cursor-pointer ${
-                  isNotifOpen
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50 text-slate-800 hover:text-emerald-700'
-                }`}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center relative transition-colors shrink-0 cursor-pointer ${isNotifOpen
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50 text-slate-800 hover:text-emerald-700'
+                  }`}
               >
                 <Bell className="w-4 h-4 fill-current" />
                 {kpiStats.signedInToday > 0 && (
@@ -353,7 +351,7 @@ export default function Navbar({
                 }}
                 title="Admin Account"
                 aria-label="Admin Account"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-slate-200 p-1 ring-2 ring-emerald-100 hover:ring-emerald-300 shadow-xs flex items-center justify-center overflow-hidden transition-all shrink-0 cursor-pointer"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white p-1 shadow-xs flex items-center justify-center overflow-hidden transition-all shrink-0 cursor-pointer"
               >
                 <img
                   src="/logo.png"
@@ -365,7 +363,7 @@ export default function Navbar({
               {isProfileOpen && (
                 <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-slate-200 shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-4 py-2.5 border-b border-slate-100 flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 p-1 shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-white p-1 shrink-0">
                       <img
                         src="/logo.png"
                         alt="Seed of Glory"

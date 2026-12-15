@@ -106,7 +106,7 @@ export default function Sidebar({
             }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-white border border-slate-200 p-1 shadow-xs ring-4 ring-emerald-50 shrink-0">
+            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-white p-1 shadow-xs shrink-0">
               <img
                 src="/logo.png"
                 alt="Seed of Glory International Schools Logo"
