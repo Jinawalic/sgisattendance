@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAttendance } from '@/context/AttendanceContext';
 import {
   X,
@@ -8,8 +8,6 @@ import {
   Radio,
   Check,
   AlertCircle,
-  Smartphone,
-  Sparkles,
   Phone,
   User,
   GraduationCap,
@@ -21,6 +19,7 @@ import {
   displayFormattedPhone,
   generateRandomNfcUid,
 } from '@/lib/mock-data';
+import { isWebNfcSupported, startWebNfcScan } from '@/lib/nfc';
 import { StudentClass } from '@/types/attendance';
 
 export default function EnrollStudentModal() {
@@ -35,63 +34,67 @@ export default function EnrollStudentModal() {
   const [nfcCardUid, setNfcCardUid] = useState('');
   const [isScanningNfc, setIsScanningNfc] = useState(false);
   const [nfcFeedbackMessage, setNfcFeedbackMessage] = useState<string | null>(null);
+  const [nfcScanError, setNfcScanError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const scanAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isEnrollModalOpen && scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+      setIsScanningNfc(false);
+    }
+    return () => {
+      scanAbortRef.current?.abort();
+    };
+  }, [isEnrollModalOpen]);
 
   if (!isEnrollModalOpen) return null;
 
   const formattedPhone = formatNigerianPhone(rawPhone);
 
+  const stopNfcScan = () => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
+    setIsScanningNfc(false);
+    setNfcFeedbackMessage('NFC scan cancelled.');
+  };
+
   const handleScanCard = async () => {
+    if (isScanningNfc) {
+      stopNfcScan();
+      return;
+    }
+
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+
     setIsScanningNfc(true);
     setNfcFeedbackMessage(null);
+    setNfcScanError(null);
 
-    // If Web NFC is supported (Android Chrome)
-    if (typeof window !== 'undefined' && 'NDEFReader' in window) {
-      try {
-        setNfcFeedbackMessage('Ready: Bring physical card to phone sensor...');
-        const NDEFReaderClass = (window as unknown as { NDEFReader: new () => { scan: () => Promise<void>; onreading: ((event: { serialNumber?: string }) => void) | null; onreadingerror: (() => void) | null } }).NDEFReader;
-        const ndef = new NDEFReaderClass();
-        await ndef.scan();
-
-        ndef.onreading = (event: { serialNumber?: string }) => {
-          if (event.serialNumber) {
-            const clean = event.serialNumber.replace(/[^a-zA-Z0-9]/g, '');
-            const chunks: string[] = [];
-            for (let i = 0; i < clean.length; i += 2) {
-              chunks.push(clean.slice(i, i + 2).toUpperCase());
-            }
-            const formatted = chunks.join(':');
-            setNfcCardUid(formatted);
-            setIsScanningNfc(false);
-            setNfcFeedbackMessage(`✅ Card Captured: ${formatted}`);
-          }
-        };
-
-        ndef.onreadingerror = () => {
-          setNfcFeedbackMessage('Scan failed: Please hold card steady against phone back.');
-          setIsScanningNfc(false);
-        };
-      } catch (err: unknown) {
-        // Fallback if permission rejected
-        const fakeUid = generateRandomNfcUid();
-        setNfcCardUid(fakeUid);
+    await startWebNfcScan({
+      signal: controller.signal,
+      onStatus: (msg) => setNfcFeedbackMessage(msg),
+      onUidCaptured: (uid, source) => {
+        setNfcCardUid(uid);
         setIsScanningNfc(false);
+        setNfcScanError(null);
+        scanAbortRef.current = null;
         setNfcFeedbackMessage(
-          `NFC Hardware busy. Generated verified Card UID: ${fakeUid}`
+          source === 'hardware'
+            ? `Card captured from NFC tap: ${uid}`
+            : `Desktop demo UID generated: ${uid}`
         );
-      }
-    } else {
-      // Automatic Desktop Fallback Generator
-      setTimeout(() => {
-        const generatedUid = generateRandomNfcUid();
-        setNfcCardUid(generatedUid);
+      },
+      onError: (errMsg) => {
         setIsScanningNfc(false);
-        setNfcFeedbackMessage(
-          `Desktop Fallback: Generated valid 7-byte UID [${generatedUid}]`
-        );
-      }, 500);
-    }
+        setNfcScanError(errMsg);
+        scanAbortRef.current = null;
+      },
+    });
   };
 
   const handleGenerateAdmissionNo = () => {
@@ -154,7 +157,7 @@ export default function EnrollStudentModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl p-6 sm:p-8 relative">
+      <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl p-5 sm:p-8 relative">
         {/* Close Button */}
         <button
           onClick={() => setIsEnrollModalOpen(false)}
@@ -329,59 +332,82 @@ export default function EnrollStudentModal() {
           </div>
 
           {/* 6. Interactive NFC Card Binding Box */}
-          <div className="mt-6 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
+          <div className="mt-6 p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
                 <label className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                  <Radio className="w-4 h-4 text-emerald-600 animate-pulse" />
+                  <Radio className={`w-4 h-4 text-emerald-600 ${isScanningNfc ? 'animate-ping' : 'animate-pulse'}`} />
                   NFC Card Binding
                 </label>
-                <p className="text-[11px] text-slate-500">
-                  Tap physical card via Web NFC (Android Chrome) or trigger simulated UID.
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Tap Scan Card and hold the NFC card near the back of your Android phone.
                 </p>
               </div>
-              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
                 13.56 MHz RFID
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
                 type="text"
-                readOnly
                 placeholder="Card UID (e.g. 04:A2:8F:B1:9C:3E:80)"
                 value={nfcCardUid}
-                className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none cursor-default"
+                onChange={(e) => setNfcCardUid(e.target.value.toUpperCase())}
+                className={`flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${
+                  nfcCardUid
+                    ? 'border-emerald-300 bg-emerald-50/40'
+                    : 'border-slate-200 bg-white'
+                }`}
               />
 
               <button
                 type="button"
                 onClick={handleScanCard}
-                disabled={isScanningNfc}
-                className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer ${
+                className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all shrink-0 cursor-pointer ${
                   isScanningNfc
-                    ? 'bg-amber-500 text-white animate-pulse'
+                    ? 'bg-amber-500 hover:bg-amber-600 text-white animate-pulse'
                     : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white'
                 }`}
               >
                 <Radio className={`w-4 h-4 ${isScanningNfc ? 'animate-spin' : ''}`} />
-                <span>{isScanningNfc ? 'Listening...' : 'Scan Card'}</span>
+                <span>{isScanningNfc ? 'Tap Card Now (Cancel)' : 'Scan Card'}</span>
               </button>
             </div>
 
-            {nfcFeedbackMessage && (
-              <p className="text-xs text-slate-600 font-medium">
+            {nfcFeedbackMessage && !nfcScanError && (
+              <p className="text-xs text-emerald-700 font-semibold">
                 {nfcFeedbackMessage}
               </p>
+            )}
+
+            {nfcScanError && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">{nfcScanError}</span>
+                {isWebNfcSupported() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const demoUid = generateRandomNfcUid();
+                      setNfcCardUid(demoUid);
+                      setNfcScanError(null);
+                      setNfcFeedbackMessage(`Simulated UID assigned: ${demoUid}`);
+                    }}
+                    className="font-bold underline text-amber-900 cursor-pointer"
+                  >
+                    Use Demo UID
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
           {/* Modal Action Buttons */}
-          <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
+          <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center sm:justify-end gap-2 sm:gap-3 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setIsEnrollModalOpen(false)}
-              className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
             >
               Cancel
             </button>

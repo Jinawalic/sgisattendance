@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAttendance } from '@/context/AttendanceContext';
 import {
   Radio,
@@ -37,12 +37,19 @@ export default function Sidebar({
 }: SidebarProps) {
   const {
     kpiStats,
-    setIsEnrollModalOpen,
-    exportCsv,
-    resetToMockData,
+    logout,
+    showToast,
   } = useAttendance();
 
   const pathname = usePathname();
+  const router = useRouter();
+
+  const handleLogout = () => {
+    onCloseMobile();
+    logout();
+    showToast('Signed Out', 'You have been signed out of the admin portal.', 'success');
+    router.push('/login');
+  };
 
   const isDashboardActive = pathname === '/' || pathname === '/dashboard';
   const isStudentsActive = pathname === '/students';
@@ -203,23 +210,23 @@ export default function Sidebar({
         {/* Sidebar Footer Status */}
         <div className="p-3 border-t border-slate-200 bg-slate-50/70">
           {!isCollapsed ? (
-            <Link
-              href="/login"
-              onClick={onCloseMobile}
-              className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-slate-600 hover:text-rose-700 hover:bg-rose-50 font-semibold transition-colors"
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-slate-600 hover:text-rose-700 hover:bg-rose-50 font-semibold transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
               <span className="truncate">Logout</span>
-            </Link>
+            </button>
           ) : (
-            <Link
-              href="/login"
-              onClick={onCloseMobile}
+            <button
+              type="button"
+              onClick={handleLogout}
               title="Logout"
-              className="flex items-center justify-center p-2 rounded-xl text-rose-600 hover:bg-rose-50 transition-colors"
+              className="w-full flex items-center justify-center p-2 rounded-xl text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
-            </Link>
+            </button>
           )}
         </div>
       </aside>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAttendance } from '@/context/AttendanceContext';
 import {
@@ -25,6 +25,7 @@ import {
   formatNigerianPhone,
   generateRandomNfcUid,
 } from '@/lib/mock-data';
+import { startWebNfcScan } from '@/lib/nfc';
 import { Student, StudentClass } from '@/types/attendance';
 
 export default function DirectoryView() {
@@ -51,8 +52,21 @@ export default function DirectoryView() {
   const [editParentPhone, setEditParentPhone] = useState('');
   const [editNfcCardUid, setEditNfcCardUid] = useState('');
   const [isCapturingNfc, setIsCapturingNfc] = useState(false);
+  const [editNfcMessage, setEditNfcMessage] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSuccess, setEditSuccess] = useState(false);
+  const editScanAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!editingStudent && editScanAbortRef.current) {
+      editScanAbortRef.current.abort();
+      editScanAbortRef.current = null;
+      setIsCapturingNfc(false);
+    }
+    return () => {
+      editScanAbortRef.current?.abort();
+    };
+  }, [editingStudent]);
 
   // Delete Confirmation Modal State
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
@@ -83,45 +97,46 @@ export default function DirectoryView() {
     setEditParentName(student.parentName);
     setEditParentPhone(student.parentPhone);
     setEditNfcCardUid(student.nfcCardUid);
+    setEditNfcMessage(null);
     setEditError(null);
     setEditSuccess(false);
   };
 
   const handleCaptureCard = async () => {
-    setIsCapturingNfc(true);
-    if (typeof window !== 'undefined' && 'NDEFReader' in window) {
-      try {
-        const NDEFReaderClass = (
-          window as unknown as {
-            NDEFReader: new () => {
-              scan: () => Promise<void>;
-              onreading: ((event: { serialNumber?: string }) => void) | null;
-            };
-          }
-        ).NDEFReader;
-        const ndef = new NDEFReaderClass();
-        await ndef.scan();
-        ndef.onreading = (event: { serialNumber?: string }) => {
-          if (event.serialNumber) {
-            const clean = event.serialNumber.replace(/[^a-zA-Z0-9]/g, '');
-            const chunks: string[] = [];
-            for (let i = 0; i < clean.length; i += 2) {
-              chunks.push(clean.slice(i, i + 2).toUpperCase());
-            }
-            setEditNfcCardUid(chunks.join(':'));
-            setIsCapturingNfc(false);
-          }
-        };
-      } catch {
-        setEditNfcCardUid(generateRandomNfcUid());
-        setIsCapturingNfc(false);
-      }
-    } else {
-      setTimeout(() => {
-        setEditNfcCardUid(generateRandomNfcUid());
-        setIsCapturingNfc(false);
-      }, 400);
+    if (isCapturingNfc) {
+      editScanAbortRef.current?.abort();
+      editScanAbortRef.current = null;
+      setIsCapturingNfc(false);
+      setEditNfcMessage('Scan cancelled.');
+      return;
     }
+
+    editScanAbortRef.current?.abort();
+    const controller = new AbortController();
+    editScanAbortRef.current = controller;
+
+    setIsCapturingNfc(true);
+    setEditNfcMessage(null);
+
+    await startWebNfcScan({
+      signal: controller.signal,
+      onStatus: (msg) => setEditNfcMessage(msg),
+      onUidCaptured: (uid, source) => {
+        setEditNfcCardUid(uid);
+        setIsCapturingNfc(false);
+        editScanAbortRef.current = null;
+        setEditNfcMessage(
+          source === 'hardware'
+            ? `Card captured: ${uid}`
+            : `Demo UID generated: ${uid}`
+        );
+      },
+      onError: (errMsg) => {
+        setIsCapturingNfc(false);
+        editScanAbortRef.current = null;
+        setEditNfcMessage(errMsg);
+      },
+    });
   };
 
   const formattedEditPhone = formatNigerianPhone(editParentPhone);
@@ -341,7 +356,7 @@ export default function DirectoryView() {
       {/* Edit Student Modal (Includes Parent Name, Parent WhatsApp & all student details) */}
       {editingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl p-6 sm:p-8 relative">
+          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl p-5 sm:p-8 relative">
             <button
               onClick={() => setEditingStudent(null)}
               aria-label="Close edit modal"
@@ -487,7 +502,7 @@ export default function DirectoryView() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
                 />
                 {formattedEditPhone && (
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-emerald-700 font-medium flex items-center gap-1.5">
                       <span>WhatsApp Destination:</span>
                       <span className="font-mono font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
@@ -507,37 +522,45 @@ export default function DirectoryView() {
               </div>
 
               {/* Linked NFC Card UID */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between">
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                    <Radio className="w-4 h-4 text-emerald-600" />
+                    <Radio className={`w-4 h-4 text-emerald-600 ${isCapturingNfc ? 'animate-ping' : ''}`} />
                     Linked NFC Card UID
                   </label>
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
                     13.56 MHz RFID
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
                     required
                     value={editNfcCardUid}
                     onChange={(e) => setEditNfcCardUid(e.target.value.toUpperCase())}
-                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="button"
                     onClick={handleCaptureCard}
-                    disabled={isCapturingNfc}
-                    className="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                    className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors shrink-0 cursor-pointer ${
+                      isCapturingNfc
+                        ? 'bg-amber-500 hover:bg-amber-600 text-white animate-pulse'
+                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    }`}
                   >
-                    {isCapturingNfc ? 'Scanning...' : 'Scan / New'}
+                    {isCapturingNfc ? 'Tap Card (Cancel)' : 'Scan Card'}
                   </button>
                 </div>
+                {editNfcMessage && (
+                  <p className="text-xs text-slate-600 font-medium">
+                    {editNfcMessage}
+                  </p>
+                )}
               </div>
 
               {/* Actions */}
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center sm:justify-end gap-2 sm:gap-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setEditingStudent(null)}
@@ -592,7 +615,7 @@ export default function DirectoryView() {
               </p>
             </div>
 
-            <div className="mt-5 flex items-center justify-end gap-2.5">
+            <div className="mt-5 flex flex-col-reverse sm:flex-row items-stretch sm:items-center sm:justify-end gap-2 sm:gap-2.5">
               <button
                 type="button"
                 onClick={() => setDeletingStudent(null)}

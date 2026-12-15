@@ -33,6 +33,9 @@ export default function Navbar({
     setIsEnrollModalOpen,
     exportCsv,
     resetToMockData,
+    adminUsername,
+    logout,
+    showToast,
   } = useAttendance();
 
   const pathname = usePathname();
@@ -40,6 +43,7 @@ export default function Navbar({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isMobileSearchVisible, setIsMobileSearchVisible] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
@@ -169,10 +173,28 @@ export default function Navbar({
           </div>
 
           {/* Right: Search Input + (+) + Notification Bell + Profile Avatar */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            {/* Search Box */}
-            <div ref={searchRef} className="relative">
-              <div className="flex items-center h-10 w-36 sm:w-56 md:w-64 rounded-xl border border-slate-200 bg-white focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 px-3 gap-2 transition-all">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {/* Mobile Search Toggle (< sm) */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSearchVisible((prev) => !prev);
+                setIsNotifOpen(false);
+                setIsProfileOpen(false);
+              }}
+              aria-label="Toggle search"
+              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                isMobileSearchVisible
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            {/* Desktop/Tablet Search Box (sm+) */}
+            <div ref={searchRef} className="relative hidden sm:block">
+              <div className="flex items-center h-10 w-48 md:w-64 rounded-xl border border-slate-200 bg-white focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 px-3 gap-2 transition-all">
                 <Search className="w-4 h-4 text-slate-500 shrink-0" />
                 <input
                   type="text"
@@ -246,7 +268,7 @@ export default function Navbar({
               onClick={() => setIsEnrollModalOpen(true)}
               title="Enroll New Student"
               aria-label="Enroll New Student"
-              className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-emerald-600 hover:border-emerald-600 text-slate-700 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-slate-200 bg-white hover:bg-emerald-600 hover:border-emerald-600 text-slate-700 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -261,7 +283,7 @@ export default function Navbar({
                 }}
                 title="Gate Attendance Alerts"
                 aria-label="Gate Attendance Alerts"
-                className={`w-10 h-10 rounded-full border flex items-center justify-center relative transition-colors shrink-0 cursor-pointer ${
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center relative transition-colors shrink-0 cursor-pointer ${
                   isNotifOpen
                     ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
                     : 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50 text-slate-800 hover:text-emerald-700'
@@ -269,12 +291,12 @@ export default function Navbar({
               >
                 <Bell className="w-4 h-4 fill-current" />
                 {kpiStats.signedInToday > 0 && (
-                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-emerald-600 ring-2 ring-white" />
+                  <span className="absolute top-1.5 right-2 sm:top-2 sm:right-2.5 w-2 h-2 rounded-full bg-emerald-600 ring-2 ring-white" />
                 )}
               </button>
 
               {isNotifOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl border border-slate-200 shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-white rounded-2xl border border-slate-200 shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-900">
                       Recent Gate Alerts
@@ -331,7 +353,7 @@ export default function Navbar({
                 }}
                 title="Admin Account"
                 aria-label="Admin Account"
-                className="w-10 h-10 rounded-full bg-white border border-slate-200 p-1 ring-2 ring-emerald-100 hover:ring-emerald-300 shadow-xs flex items-center justify-center overflow-hidden transition-all shrink-0 cursor-pointer"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-slate-200 p-1 ring-2 ring-emerald-100 hover:ring-emerald-300 shadow-xs flex items-center justify-center overflow-hidden transition-all shrink-0 cursor-pointer"
               >
                 <img
                   src="/logo.png"
@@ -353,7 +375,7 @@ export default function Navbar({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-bold text-slate-900 truncate">
-                          Gate Administrator
+                          {adminUsername || 'Gate Administrator'}
                         </span>
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 shrink-0">
                           <ShieldCheck className="w-3 h-3" />
@@ -395,20 +417,84 @@ export default function Navbar({
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Reset Demo Data</span>
                     </button>
-                    <Link
-                      href="/login"
-                      onClick={() => setIsProfileOpen(false)}
-                      className="w-full px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition-colors border-t border-slate-100 mt-1 pt-2"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProfileOpen(false);
+                        logout();
+                        showToast('Signed Out', 'You have been signed out of the admin portal.', 'success');
+                        router.push('/login');
+                      }}
+                      className="w-full px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition-colors border-t border-slate-100 mt-1 pt-2 cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       <span>Sign Out</span>
-                    </Link>
+                    </button>
                   </div>
                 </div>
               )}
             </div>
           </div>
         </div>
+
+        {/* Expandable Mobile Search Bar (< sm) */}
+        {isMobileSearchVisible && (
+          <div className="sm:hidden pb-3 animate-in fade-in slide-in-from-top-1 duration-150">
+            <div className="flex items-center h-10 rounded-xl border border-slate-200 bg-white focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 px-3 gap-2">
+              <Search className="w-4 h-4 text-slate-500 shrink-0" />
+              <input
+                type="text"
+                placeholder="Search students, admission no, or UID..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            {searchQuery.trim() !== '' && (
+              <div className="mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg py-1.5 divide-y divide-slate-100">
+                {searchResults.length === 0 ? (
+                  <p className="px-3.5 py-2.5 text-xs text-slate-400">
+                    No students match &ldquo;{searchQuery}&rdquo;
+                  </p>
+                ) : (
+                  searchResults.map((student) => (
+                    <button
+                      key={student.id}
+                      type="button"
+                      onClick={() => {
+                        setIsMobileSearchVisible(false);
+                        setSearchQuery('');
+                        router.push('/students');
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-emerald-50 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 truncate">
+                          {student.fullName}
+                        </p>
+                        <p className="text-[10px] font-mono text-slate-400 truncate">
+                          {student.admissionNumber}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 shrink-0">
+                        {student.className}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

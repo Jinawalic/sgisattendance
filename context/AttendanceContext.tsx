@@ -64,6 +64,11 @@ interface AttendanceContextType {
   toast: ToastMessage | null;
   showToast: (title: string, message: string, type?: 'success' | 'error') => void;
   clearToast: () => void;
+  isAuthenticated: boolean;
+  isAuthReady: boolean;
+  adminUsername: string;
+  login: (username: string, rememberMe?: boolean) => void;
+  logout: () => void;
 }
 
 const AttendanceContext = createContext<AttendanceContextType | undefined>(undefined);
@@ -76,6 +81,54 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
   const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [adminUsername, setAdminUsername] = useState('Gate Administrator');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved =
+        window.localStorage.getItem('smartgate_auth') ||
+        window.sessionStorage.getItem('smartgate_auth');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { username?: string };
+        setIsAuthenticated(true);
+        if (parsed.username) {
+          setAdminUsername(parsed.username);
+        }
+      }
+    } catch {
+      // Ignore storage parsing errors
+    } finally {
+      setIsAuthReady(true);
+    }
+  }, []);
+
+  const login = useCallback((username: string, rememberMe = true) => {
+    const cleanUser = username.trim() || 'Admin';
+    setIsAuthenticated(true);
+    setAdminUsername(cleanUser);
+    if (typeof window !== 'undefined') {
+      const payload = JSON.stringify({ username: cleanUser });
+      window.localStorage.removeItem('smartgate_auth');
+      window.sessionStorage.removeItem('smartgate_auth');
+      if (rememberMe) {
+        window.localStorage.setItem('smartgate_auth', payload);
+      } else {
+        window.sessionStorage.setItem('smartgate_auth', payload);
+      }
+    }
+  }, []);
+
+  const logout = useCallback(() => {
+    setIsAuthenticated(false);
+    setAdminUsername('');
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('smartgate_auth');
+      window.sessionStorage.removeItem('smartgate_auth');
+    }
+  }, []);
 
   const showToast = useCallback(
     (title: string, message: string, type: 'success' | 'error' = 'success') => {
@@ -637,6 +690,11 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
         toast,
         showToast,
         clearToast,
+        isAuthenticated,
+        isAuthReady,
+        adminUsername,
+        login,
+        logout,
       }}
     >
       {children}

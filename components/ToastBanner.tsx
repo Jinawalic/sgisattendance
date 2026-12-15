@@ -15,7 +15,7 @@ export default function ToastBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-5 right-5 z-[100] max-w-sm w-[calc(100%-2.5rem)] animate-in fade-in slide-in-from-top-3 duration-200"
+      className="fixed top-4 left-4 right-4 sm:left-auto sm:top-5 sm:right-5 z-[100] sm:max-w-sm sm:w-full animate-in fade-in slide-in-from-top-3 duration-200"
     >
       <div
         className={`rounded-2xl border p-4 shadow-xl backdrop-blur-md flex items-start gap-3 ${

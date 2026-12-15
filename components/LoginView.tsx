@@ -16,7 +16,7 @@ import {
 
 export default function LoginView() {
   const router = useRouter();
-  const { showToast } = useAttendance();
+  const { showToast, login } = useAttendance();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -49,15 +49,13 @@ export default function LoginView() {
 
     setTimeout(() => {
       setIsSubmitting(false);
+      login(trimmedUser, rememberMe);
       showToast(
         'Login Successful',
         `Welcome back, ${trimmedUser}! Opening Seed of Glory Attendance Dashboard...`,
         'success'
       );
-
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 900);
+      router.push('/dashboard');
     }, 550);
   };
 
@@ -69,10 +67,10 @@ export default function LoginView() {
 
       <div className="w-full max-w-md relative z-10 space-y-6">
         {/* Login Card */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-200/60 p-6 sm:p-8">
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-200/60 p-5 sm:p-8">
           {/* Logo & School Identity */}
-          <div className="flex flex-col items-center text-center pb-6 border-b border-slate-100">
-            <div className="w-24 h-24 rounded-2xl bg-white border border-slate-100 shadow-sm p-2.5 flex items-center justify-center mb-4 ring-4 ring-emerald-50">
+          <div className="flex flex-col items-center text-center pb-5 sm:pb-6 border-b border-slate-100">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white p-2 flex items-center justify-center mb-3 sm:mb-4">
               <img
                 src="/logo.png"
                 alt="Seed of Glory International Schools Logo"
@@ -80,12 +78,7 @@ export default function LoginView() {
               />
             </div>
 
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 mb-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>SmartGate NFC Admin Portal</span>
-            </div>
-
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
               Admin Sign In
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
@@ -160,7 +153,7 @@ export default function LoginView() {
             </div>
 
             {/* Remember Me & Quick Demo Fill */}
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
                 <input
                   type="checkbox"
