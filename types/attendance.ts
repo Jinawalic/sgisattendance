@@ -52,6 +52,17 @@ export type ScanActionType =
   | 'already_checked_out'
   | 'unregistered_card';
 
+export interface WhatsAppDeliveryInfo {
+  delivered: boolean;
+  mode: 'cloud_api' | 'webhook' | 'wa_link' | 'failed' | 'no_phone';
+  recipientName: string;
+  recipientPhone: string;
+  messageText: string;
+  whatsappUrl?: string;
+  providerMessageId?: string;
+  error?: string;
+}
+
 export interface ScanResult {
   timestamp: string;
   cardUid: string;
@@ -71,6 +82,9 @@ export interface ScanResult {
     phoneNumber: string;
     timestamp: string;
     messageText: string;
+    whatsappUrl?: string;
+    delivered?: boolean;
+    mode?: WhatsAppDeliveryInfo['mode'];
   };
 }
 

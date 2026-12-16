@@ -1,5 +1,11 @@
 import { connection, NextRequest } from 'next/server';
 import { getPrisma, toAttendanceDto, toStudentDto } from '@/lib/prisma';
+import {
+  buildCustomWhatsAppMessage,
+  buildWhatsAppForwardUrl,
+  normalizeWhatsAppPhone,
+} from '@/lib/whatsapp';
+import type { WhatsAppDeliveryInfo } from '@/types/attendance';
 
 const SCHOOL_TIMEZONE = 'Africa/Lagos';
 
@@ -117,6 +123,42 @@ export async function GET(request: NextRequest) {
       ? formatLagosDate(timestampDate)
       : formatLagosDate(row.attendanceDate);
 
+    const timeForMessage =
+      (action === 'sign_out' ? record.timeOut : record.timeIn) || timeDisplay;
+
+    const messageText =
+      record.lastMessagePreview && record.lastMessagePreview.includes('*Seed of Glory')
+        ? record.lastMessagePreview
+        : buildCustomWhatsAppMessage({
+            type: action,
+            student,
+            timeFormatted: timeForMessage,
+            dateFormatted: dateDisplay,
+            punctualityStatus:
+              record.signInStatus === 'late' ? 'late' : 'on_time',
+          });
+
+    const normalizedPhone = normalizeWhatsAppPhone(student.parentPhone);
+    const whatsappUrl = buildWhatsAppForwardUrl(student.parentPhone, messageText);
+    const delivered =
+      (action === 'sign_in' && record.whatsAppStatus === 'in_sent') ||
+      (action === 'sign_out' && record.whatsAppStatus === 'out_sent');
+
+    const whatsappDelivery: WhatsAppDeliveryInfo = {
+      delivered,
+      mode: !normalizedPhone
+        ? 'no_phone'
+        : delivered
+          ? 'cloud_api'
+          : record.whatsAppStatus === 'failed'
+            ? 'failed'
+            : 'wa_link',
+      recipientName: student.parentName,
+      recipientPhone: normalizedPhone?.e164 || student.parentPhone,
+      messageText,
+      whatsappUrl,
+    };
+
     return Response.json({
       found: true,
       action,
@@ -124,6 +166,7 @@ export async function GET(request: NextRequest) {
       record,
       timeDisplay,
       dateDisplay,
+      whatsappDelivery,
     });
   } catch (error) {
     const message =

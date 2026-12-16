@@ -7,6 +7,7 @@ import {
   ScanResult,
   KpiSummary,
   StudentClass,
+  WhatsAppDeliveryInfo,
 } from '@/types/attendance';
 import {
   getCurrentTimeFormatted,
@@ -50,6 +51,7 @@ export interface TapApiResponse {
   remainingMinutes?: number;
   identifier?: string;
   message?: string;
+  whatsappDelivery?: WhatsAppDeliveryInfo;
   result?: ScanResult;
   error?: string;
 }
@@ -701,7 +703,16 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
-      }).catch(() => {});
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.record) {
+            setAttendance((prev) =>
+              prev.map((a) => (a.studentId === studentId ? data.record : a))
+            );
+          }
+        })
+        .catch(() => {});
     },
     [students]
   );

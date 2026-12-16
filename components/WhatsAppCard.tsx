@@ -7,16 +7,18 @@ import {
   Phone,
   Video,
   MoreVertical,
-  Radio,
   Lock,
+  ExternalLink,
 } from 'lucide-react';
 import { displayFormattedPhone } from '@/lib/mock-data';
+import { buildWhatsAppForwardUrl } from '@/lib/whatsapp';
 
 interface WhatsAppCardProps {
   recipient: string;
   phoneNumber: string;
   timestamp: string;
   messageText: string;
+  delivered?: boolean;
 }
 
 export default function WhatsAppCard({
@@ -24,7 +26,9 @@ export default function WhatsAppCard({
   phoneNumber,
   timestamp,
   messageText,
+  delivered = false,
 }: WhatsAppCardProps) {
+  const forwardUrl = buildWhatsAppForwardUrl(phoneNumber, messageText);
   // Format simple WhatsApp markdown (*bold* and _italic_) into styled spans
   const renderFormattedMessage = (text: string) => {
     return text.split('\n').map((line, idx) => {
@@ -113,12 +117,24 @@ export default function WhatsAppCard({
       </div>
 
       {/* Bottom Status Ribbon */}
-      <div className="bg-slate-100 px-4 py-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600 font-medium">
+      <div className="bg-slate-100 px-4 py-2.5 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px] text-slate-600 font-medium">
         <span className="flex items-center gap-1.5 text-emerald-700 font-bold">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          WhatsApp Cloud API Dispatched
+          {delivered ? 'WhatsApp Notification Dispatched' : 'Ready to Forward via WhatsApp'}
         </span>
-        <span className="text-slate-400">Delivered</span>
+        {forwardUrl ? (
+          <a
+            href={forwardUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 font-semibold underline"
+          >
+            Open WhatsApp
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        ) : (
+          <span className="text-slate-400">No Parent Number</span>
+        )}
       </div>
     </div>
   );

@@ -13,8 +13,15 @@ import {
   ScanLine,
   Loader2,
   LogOut,
+  ExternalLink,
+  CheckCheck,
 } from 'lucide-react';
-import { Student } from '@/types/attendance';
+import { Student, WhatsAppDeliveryInfo } from '@/types/attendance';
+import {
+  buildCustomWhatsAppMessage,
+  buildWhatsAppForwardUrl,
+  normalizeWhatsAppPhone,
+} from '@/lib/whatsapp';
 
 interface LatestAttendanceResponse {
   found: boolean;
@@ -22,6 +29,7 @@ interface LatestAttendanceResponse {
   student?: Student | null;
   timeDisplay?: string;
   dateDisplay?: string;
+  whatsappDelivery?: WhatsAppDeliveryInfo | null;
 }
 
 export default function AttendanceSuccessView() {
@@ -125,6 +133,57 @@ export default function AttendanceSuccessView() {
     dbLatest?.student?.admissionNumber;
 
   const isSignOut = scanType === 'sign_out';
+
+  const contextPreview = hasContextMatch ? lastScanResult?.whatsAppPreview : undefined;
+  const dbDelivery = dbLatest?.whatsappDelivery;
+
+  const fallbackMessageText =
+    studentName
+      ? buildCustomWhatsAppMessage({
+          type: scanType,
+          student: {
+            fullName: studentName,
+            className: (studentClass || 'Nursery 1') as Student['className'],
+            admissionNumber: admissionNo || 'N/A',
+            parentName:
+              contextPreview?.recipient ||
+              dbDelivery?.recipientName ||
+              'Parent/Guardian',
+            nfcCardUid: lastScanResult?.cardUid || '',
+          },
+          timeFormatted: displayTime,
+          dateFormatted: displayDate !== '—' ? displayDate : undefined,
+        })
+      : '';
+
+  const whatsAppMessageText =
+    contextPreview?.messageText || dbDelivery?.messageText || fallbackMessageText;
+
+  const rawParentPhone =
+    contextPreview?.phoneNumber ||
+    dbDelivery?.recipientPhone ||
+    lastScanResult?.student?.parentPhone ||
+    dbLatest?.student?.parentPhone ||
+    '';
+
+  const normalizedParentPhone = normalizeWhatsAppPhone(rawParentPhone);
+  const formattedParentPhone =
+    normalizedParentPhone?.formatted || rawParentPhone;
+
+  const parentRecipient =
+    contextPreview?.recipient ||
+    dbDelivery?.recipientName ||
+    lastScanResult?.student?.parentName ||
+    dbLatest?.student?.parentName ||
+    'Parent/Guardian';
+
+  const whatsAppForwardUrl =
+    contextPreview?.whatsappUrl ||
+    dbDelivery?.whatsappUrl ||
+    buildWhatsAppForwardUrl(rawParentPhone, whatsAppMessageText);
+
+  const whatsAppDelivered =
+    contextPreview?.delivered ?? dbDelivery?.delivered ?? false;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between px-4 py-6 sm:px-6 sm:py-10 relative overflow-hidden">
@@ -284,23 +343,61 @@ export default function AttendanceSuccessView() {
                 </div>
               </div>
 
-              {/* Parent WhatsApp Notification Note */}
+              {/* Parent WhatsApp Notification Card */}
               <div
-                className={`rounded-2xl border px-4 py-3 flex items-center justify-center gap-2.5 text-xs font-semibold ${
+                className={`rounded-2xl border p-4 text-left space-y-3 ${
                   isSignOut
-                    ? 'bg-blue-50/70 border-blue-200/80 text-blue-900'
-                    : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
+                    ? 'bg-blue-50/60 border-blue-200/80'
+                    : 'bg-emerald-50/60 border-emerald-200/90'
                 }`}
               >
-                <MessageSquare
-                  className={`w-4 h-4 shrink-0 ${
-                    isSignOut ? 'text-blue-600' : 'text-emerald-600'
-                  }`}
-                />
-                <span>
-                  WhatsApp {isSignOut ? 'departure' : 'arrival'} notification has
-                  been sent to parent/guardian.
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className={`flex items-center gap-2 text-xs font-bold ${
+                      isSignOut ? 'text-blue-900' : 'text-emerald-900'
+                    }`}
+                  >
+                    <MessageSquare
+                      className={`w-4 h-4 shrink-0 ${
+                        isSignOut ? 'text-blue-600' : 'text-emerald-600'
+                      }`}
+                    />
+                    <span>
+                      {whatsAppDelivered
+                        ? `WhatsApp ${isSignOut ? 'departure' : 'arrival'} alert forwarded`
+                        : `Custom WhatsApp ${isSignOut ? 'departure' : 'arrival'} message ready`}
+                    </span>
+                  </div>
+                  {formattedParentPhone && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white border border-slate-200 text-slate-800">
+                      <CheckCheck className="w-3 h-3 text-emerald-600" />
+                      {parentRecipient} • {formattedParentPhone}
+                    </span>
+                  )}
+                </div>
+
+                {whatsAppMessageText && (
+                  <div className="rounded-xl bg-white border border-slate-200/80 p-3 text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto">
+                    {whatsAppMessageText}
+                  </div>
+                )}
+
+                {whatsAppForwardUrl && !whatsAppDelivered && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[11px] text-slate-500">
+                      Forward directly to parent&apos;s registered WhatsApp number
+                    </span>
+                    <a
+                      href={whatsAppForwardUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1fb857] text-white font-semibold text-xs px-3.5 py-2 shadow-xs transition-colors shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Forward on WhatsApp
+                    </a>
+                  </div>
+                )}
               </div>
 
               <div>
