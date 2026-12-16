@@ -20,7 +20,9 @@ export function normalizeWhatsAppPhone(
   if (!digits) return null;
 
   let e164Digits = digits;
-  if (digits.startsWith('234') && digits.length >= 13) {
+  if (digits.startsWith('2340') && digits.length >= 14) {
+    e164Digits = `234${digits.slice(4, 14)}`;
+  } else if (digits.startsWith('234') && digits.length >= 13) {
     e164Digits = digits.slice(0, 13);
   } else if (digits.startsWith('0') && digits.length >= 10) {
     e164Digits = `234${digits.slice(1, 11)}`;
@@ -163,6 +165,9 @@ export async function forwardWhatsAppNotification(params: {
   const recipientName = student.parentName?.trim() || 'Parent/Guardian';
 
   if (!normalizedPhone) {
+    console.log(
+      `[WhatsApp] Skipped notification for ${student.fullName}: parent_phone is empty.`
+    );
     return {
       whatsAppStatus: 'failed',
       delivery: {
@@ -180,12 +185,18 @@ export async function forwardWhatsAppNotification(params: {
     normalizedPhone.waDigits
   }?text=${encodeURIComponent(messageText)}`;
 
-  // 1. Meta WhatsApp Cloud API (if configured in environment variables)
-  const cloudToken = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim();
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+  const templateStatus = type === 'sign_in' ? 'arrived at' : 'left';
+  const templateTime = timeFormatted.trim().replace(/^0(?=\d:)/, '');
+
+  // 1. Meta WhatsApp Cloud API (`WHATSAPP_TOKEN`)
+  const cloudToken =
+    process.env.WHATSAPP_TOKEN?.trim() ||
+    process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim();
+  const phoneNumberId =
+    process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '1570491272804793';
   const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || 'v21.0';
 
-  if (cloudToken && phoneNumberId) {
+  if (cloudToken) {
     try {
       const response = await fetch(
         `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
@@ -197,12 +208,38 @@ export async function forwardWhatsAppNotification(params: {
           },
           body: JSON.stringify({
             messaging_product: 'whatsapp',
-            recipient_type: 'individual',
             to: normalizedPhone.waDigits,
-            type: 'text',
-            text: {
-              preview_url: false,
-              body: messageText,
+            type: 'template',
+            template: {
+              name: 'attendance_alert',
+              language: { code: 'en_US' },
+              components: [
+                {
+                  type: 'body',
+                  parameters: [
+                    {
+                      type: 'text',
+                      parameter_name: 'parent_name',
+                      text: recipientName,
+                    },
+                    {
+                      type: 'text',
+                      parameter_name: 'student_name',
+                      text: student.fullName,
+                    },
+                    {
+                      type: 'text',
+                      parameter_name: 'status',
+                      text: templateStatus,
+                    },
+                    {
+                      type: 'text',
+                      parameter_name: 'time',
+                      text: templateTime,
+                    },
+                  ],
+                },
+              ],
             },
           }),
           signal: AbortSignal.timeout(8000),
@@ -215,6 +252,14 @@ export async function forwardWhatsAppNotification(params: {
       };
 
       if (response.ok) {
+        console.log('[WhatsApp] attendance_alert sent successfully:', {
+          to: normalizedPhone.waDigits,
+          parentName: recipientName,
+          studentName: student.fullName,
+          status: templateStatus,
+          time: templateTime,
+          messageId: data.messages?.[0]?.id,
+        });
         return {
           whatsAppStatus: type === 'sign_in' ? 'in_sent' : 'out_sent',
           delivery: {
@@ -229,6 +274,16 @@ export async function forwardWhatsAppNotification(params: {
         };
       }
 
+      const errorDetail =
+        data.error?.message ||
+        `WhatsApp Cloud API responded with status ${response.status}`;
+      console.log('[WhatsApp] attendance_alert API error:', {
+        to: normalizedPhone.waDigits,
+        statusCode: response.status,
+        error: errorDetail,
+        response: data,
+      });
+
       return {
         whatsAppStatus: 'failed',
         delivery: {
@@ -238,12 +293,18 @@ export async function forwardWhatsAppNotification(params: {
           recipientPhone: normalizedPhone.e164,
           messageText,
           whatsappUrl,
-          error:
-            data.error?.message ||
-            `WhatsApp Cloud API responded with status ${response.status}`,
+          error: errorDetail,
         },
       };
     } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : 'Failed to reach WhatsApp Cloud API';
+      console.log('[WhatsApp] attendance_alert request failed:', {
+        to: normalizedPhone.waDigits,
+        error: errorMessage,
+      });
       return {
         whatsAppStatus: 'failed',
         delivery: {
@@ -253,13 +314,14 @@ export async function forwardWhatsAppNotification(params: {
           recipientPhone: normalizedPhone.e164,
           messageText,
           whatsappUrl,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Failed to reach WhatsApp Cloud API',
+          error: errorMessage,
         },
       };
     }
+  } else {
+    console.log(
+      '[WhatsApp] WHATSAPP_TOKEN is not configured; skipping Meta Cloud API send.'
+    );
   }
 
   // 2. Custom WhatsApp Gateway / Webhook (Termii, UltraMsg, Twilio bridge, n8n, etc.)
