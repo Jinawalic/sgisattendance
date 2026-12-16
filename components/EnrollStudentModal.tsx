@@ -37,6 +37,8 @@ export default function EnrollStudentModal() {
   const [nfcScanError, setNfcScanError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGeneratingId, setIsGeneratingId] = useState(false);
   const scanAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -97,21 +99,29 @@ export default function EnrollStudentModal() {
     });
   };
 
-  const handleGenerateAdmissionNo = () => {
-    const randomSeq = Math.floor(100 + Math.random() * 900);
-    setAdmissionNumber(`SGIS/2024/${randomSeq}`);
+  const handleGenerateAdmissionNo = async () => {
+    setIsGeneratingId(true);
+    setFormError(null);
+    try {
+      const res = await fetch('/api/students/next-admission', { cache: 'no-store' });
+      const body = (await res.json()) as { admissionNumber?: string };
+      if (res.ok && body.admissionNumber) {
+        setAdmissionNumber(body.admissionNumber);
+      }
+    } catch {
+      const year = new Date().getFullYear();
+      setAdmissionNumber(`SGIS/${year}/0001`);
+    } finally {
+      setIsGeneratingId(false);
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
     if (!fullName.trim()) {
       setFormError('Please enter the child full name.');
-      return;
-    }
-    if (!admissionNumber.trim()) {
-      setFormError('Please enter an Admission Number.');
       return;
     }
     if (!parentName.trim()) {
@@ -122,23 +132,24 @@ export default function EnrollStudentModal() {
       setFormError('Please provide a valid Nigerian parent WhatsApp number (e.g. 0803 123 4567).');
       return;
     }
-    if (!nfcCardUid.trim()) {
-      setFormError('Please bind an NFC Card UID using the "Scan Card" button.');
-      return;
-    }
 
+    setIsSubmitting(true);
     try {
-      const student = enrollStudent({
+      const student = await enrollStudent({
         fullName,
         className,
-        admissionNumber,
+        admissionNumber: admissionNumber.trim(),
         parentName,
         parentPhone: formattedPhone,
-        nfcCardUid,
+        nfcCardUid: nfcCardUid.trim(),
         gender,
       });
 
-      setSuccessNotice(`Successfully enrolled ${student.fullName}! Linked to card ${student.nfcCardUid}`);
+      setSuccessNotice(
+        student.nfcCardUid
+          ? `Successfully enrolled ${student.fullName}! Linked to card ${student.nfcCardUid}`
+          : `Successfully enrolled ${student.fullName} (${student.admissionNumber})!`
+      );
       setTimeout(() => {
         setIsEnrollModalOpen(false);
         // Reset form
@@ -149,9 +160,13 @@ export default function EnrollStudentModal() {
         setNfcCardUid('');
         setSuccessNotice(null);
         setNfcFeedbackMessage(null);
-      }, 1200);
+      }, 900);
     } catch (err: unknown) {
-      setFormError('Error saving student enrollment.');
+      const msg =
+        err instanceof Error ? err.message : 'Error saving student enrollment.';
+      setFormError(msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -241,22 +256,20 @@ export default function EnrollStudentModal() {
                 <button
                   type="button"
                   onClick={() => setGender('M')}
-                  className={`py-2 text-xs font-bold rounded-xl border transition-all ${
-                    gender === 'M'
+                  className={`py-2 text-xs font-bold rounded-xl border transition-all ${gender === 'M'
                       ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   Male
                 </button>
                 <button
                   type="button"
                   onClick={() => setGender('F')}
-                  className={`py-2 text-xs font-bold rounded-xl border transition-all ${
-                    gender === 'F'
+                  className={`py-2 text-xs font-bold rounded-xl border transition-all ${gender === 'F'
                       ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   Female
                 </button>
@@ -274,15 +287,15 @@ export default function EnrollStudentModal() {
               <button
                 type="button"
                 onClick={handleGenerateAdmissionNo}
-                className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 hover:underline"
+                disabled={isGeneratingId}
+                className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 hover:underline disabled:opacity-60 cursor-pointer"
               >
-                Auto Generate ID
+                {isGeneratingId ? 'Generating...' : 'Auto Generate ID'}
               </button>
             </div>
             <input
               type="text"
-              required
-              placeholder="e.g. SGIS/2024/0245"
+              placeholder="e.g. SGIS/2026/0001 (leave blank to auto-assign)"
               value={admissionNumber}
               onChange={(e) => setAdmissionNumber(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -337,10 +350,10 @@ export default function EnrollStudentModal() {
               <div className="min-w-0">
                 <label className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                   <Radio className={`w-4 h-4 text-emerald-600 ${isScanningNfc ? 'animate-ping' : 'animate-pulse'}`} />
-                  NFC Card Binding
+                  NFC Card Binding (Optional)
                 </label>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Tap Scan Card and hold the NFC card near the back of your Android phone.
+                  Optional: tap Scan Card and hold the NFC card near your phone, or leave blank to link later.
                 </p>
               </div>
               <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
@@ -354,25 +367,11 @@ export default function EnrollStudentModal() {
                 placeholder="Card UID (e.g. 04:A2:8F:B1:9C:3E:80)"
                 value={nfcCardUid}
                 onChange={(e) => setNfcCardUid(e.target.value.toUpperCase())}
-                className={`flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${
-                  nfcCardUid
+                className={`flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${nfcCardUid
                     ? 'border-emerald-300 bg-emerald-50/40'
                     : 'border-slate-200 bg-white'
-                }`}
+                  }`}
               />
-
-              <button
-                type="button"
-                onClick={handleScanCard}
-                className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all shrink-0 cursor-pointer ${
-                  isScanningNfc
-                    ? 'bg-amber-500 hover:bg-amber-600 text-white animate-pulse'
-                    : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white'
-                }`}
-              >
-                <Radio className={`w-4 h-4 ${isScanningNfc ? 'animate-spin' : ''}`} />
-                <span>{isScanningNfc ? 'Tap Card Now (Cancel)' : 'Scan Card'}</span>
-              </button>
             </div>
 
             {nfcFeedbackMessage && !nfcScanError && (
@@ -413,9 +412,10 @@ export default function EnrollStudentModal() {
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white rounded-xl shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
             >
-              Complete Enrollment
+              {isSubmitting ? 'Enrolling...' : 'Complete Enrollment'}
             </button>
           </div>
         </form>

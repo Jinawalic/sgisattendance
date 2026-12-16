@@ -21,7 +21,6 @@ import {
   CLASS_OPTIONS,
   displayFormattedPhone,
   formatNigerianPhone,
-  generateRandomNfcUid,
 } from '@/lib/mock-data';
 import { StudentClass } from '@/types/attendance';
 
@@ -65,8 +64,10 @@ export default function BulkUploadView() {
     null
   );
   const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);
+  const [previewStartSeq, setPreviewStartSeq] = useState(1);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [uploadedCount, setUploadedCount] = useState<number | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
   const openFilePicker = () => {
     fileInputRef.current?.click();
@@ -102,7 +103,7 @@ export default function BulkUploadView() {
       }
 
       const mapped: ParsedRow[] = rawJson
-        .map((row, idx) => {
+        .map((row) => {
           const fullName = getField(row, [
             'fullname',
             'childname',
@@ -116,7 +117,7 @@ export default function BulkUploadView() {
             'admissionnumber',
             'admissionno',
             'admno',
-            'id',
+            'admissionid',
           ]);
           const parentName =
             getField(row, ['parentname', 'parentguardian', 'parent', 'guardian']) ||
@@ -144,12 +145,10 @@ export default function BulkUploadView() {
           return {
             fullName,
             className: normalizeClassName(classRaw),
-            admissionNumber:
-              admissionRaw ||
-              `SGIS/2024/${String(500 + idx).padStart(4, '0')}`,
+            admissionNumber: admissionRaw.toUpperCase(),
             parentName,
             parentPhone: formattedPhone,
-            nfcCardUid: uidRaw ? uidRaw.toUpperCase() : generateRandomNfcUid(),
+            nfcCardUid: uidRaw ? uidRaw.toUpperCase() : '',
             gender: (genderRaw.startsWith('f') ? 'F' : 'M') as 'M' | 'F',
           };
         })
@@ -160,6 +159,18 @@ export default function BulkUploadView() {
           'Could not detect student names. Ensure your Excel file has a "Child Name" or "Full Name" column.'
         );
         return;
+      }
+
+      try {
+        const nextRes = await fetch('/api/students/next-admission', { cache: 'no-store' });
+        if (nextRes.ok) {
+          const nextData = (await nextRes.json()) as { nextSeq?: number };
+          if (typeof nextData.nextSeq === 'number') {
+            setPreviewStartSeq(nextData.nextSeq);
+          }
+        }
+      } catch {
+        setPreviewStartSeq(1);
       }
 
       setSelectedFile({ name: file.name, size: file.size });
@@ -193,7 +204,7 @@ export default function BulkUploadView() {
       {
         'Child Name': 'Chidinma Esther Nwosu',
         Class: 'Primary 4',
-        'Admission No': 'SGIS/2024/0512',
+        'Admission No': '',
         'Parent Name': 'Mrs. Chika Nwosu',
         'Parent WhatsApp': '08031234567',
         'NFC Card UID': '04:B1:2C:3D:4E:5F:60',
@@ -202,7 +213,7 @@ export default function BulkUploadView() {
       {
         'Child Name': 'Yusuf Abdulkareem Lawal',
         Class: 'JSS 1',
-        'Admission No': 'SGIS/2024/0513',
+        'Admission No': '',
         'Parent Name': 'Alhaji Lawal Kareem',
         'Parent WhatsApp': '08098765432',
         'NFC Card UID': '',
@@ -215,12 +226,22 @@ export default function BulkUploadView() {
     XLSX.writeFile(workbook, 'SmartGate_Bulk_Students_Template.xlsx');
   };
 
-  const handleConfirmUpload = () => {
-    if (parsedRows.length === 0) return;
-    const inserted = bulkEnrollStudents(parsedRows);
-    setUploadedCount(inserted.length);
-    setParsedRows([]);
-    setSelectedFile(null);
+  const handleConfirmUpload = async () => {
+    if (parsedRows.length === 0 || isUploading) return;
+    setErrorMessage(null);
+    setIsUploading(true);
+    try {
+      const inserted = await bulkEnrollStudents(parsedRows);
+      setUploadedCount(inserted.length);
+      setParsedRows([]);
+      setSelectedFile(null);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to upload students.';
+      setErrorMessage(msg);
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleClearSelection = () => {
@@ -411,10 +432,15 @@ export default function BulkUploadView() {
               <button
                 type="button"
                 onClick={handleConfirmUpload}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/25 transition-all cursor-pointer"
+                disabled={isUploading}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white shadow-sm shadow-emerald-600/25 transition-all cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Upload {parsedRows.length} Students</span>
+                <span>
+                  {isUploading
+                    ? 'Uploading...'
+                    : `Upload ${parsedRows.length} Students`}
+                </span>
               </button>
             </div>
           </div>
@@ -433,13 +459,24 @@ export default function BulkUploadView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                {parsedRows.map((row, idx) => (
-                  <tr key={`${row.admissionNumber}-${idx}`} className="hover:bg-slate-50/70">
+                {parsedRows.map((row, idx) => {
+                  const autoOffset = parsedRows
+                    .slice(0, idx)
+                    .filter((r) => !r.admissionNumber).length;
+                  const previewAdm = `SGIS/${new Date().getFullYear()}/${String(previewStartSeq + autoOffset).padStart(4, '0')}`;
+                  return (
+                  <tr key={`${row.fullName}-${idx}`} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 sm:pl-6 font-mono text-xs font-semibold text-slate-500">
                       {idx + 1}
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-slate-800 whitespace-nowrap">
-                      {row.admissionNumber}
+                      {row.admissionNumber ? (
+                        row.admissionNumber
+                      ) : (
+                        <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                          Auto: {previewAdm}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-semibold text-slate-900">
                       <span
@@ -461,13 +498,20 @@ export default function BulkUploadView() {
                       {displayFormattedPhone(row.parentPhone)}
                     </td>
                     <td className="py-3 px-4 sm:pr-6 whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300/80 font-mono text-xs font-bold text-slate-800">
-                        <Radio className="w-3 h-3 text-emerald-600" />
-                        <span>{row.nfcCardUid}</span>
-                      </div>
+                      {row.nfcCardUid ? (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300/80 font-mono text-xs font-bold text-slate-800">
+                          <Radio className="w-3 h-3 text-emerald-600" />
+                          <span>{row.nfcCardUid}</span>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs font-medium text-slate-400">
+                          Not Assigned
+                        </span>
+                      )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

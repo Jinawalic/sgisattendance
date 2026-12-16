@@ -83,16 +83,26 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
     };
   }, [openMenu]);
 
-  // Filter attendance records based on search and class
+  // Filter all database students paired with today's attendance record
   const filteredRecords = useMemo(() => {
-    return attendance
-      .map((record) => {
-        const student = students.find((s) => s.id === record.studentId);
+    const todayStr = new Date().toISOString().split('T')[0];
+    const attendanceMap = new Map(attendance.map((rec) => [rec.studentId, rec]));
+
+    return students
+      .map((student) => {
+        const record: AttendanceRecord = attendanceMap.get(student.id) ?? {
+          id: `att-${student.id}-${todayStr}`,
+          studentId: student.id,
+          date: todayStr,
+          timeIn: null,
+          signInStatus: 'not_scanned',
+          timeOut: null,
+          campusStatus: 'absent',
+          whatsAppStatus: 'pending',
+        };
         return { record, student };
       })
       .filter(({ student }) => {
-        if (!student) return false;
-
         const matchesClass =
           selectedClass === 'ALL' || student.className === selectedClass;
 
@@ -106,8 +116,8 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
       })
       .sort((a, b) => {
         // Newly scanned items float or retain order
-        if (a.student?.id === lastScannedStudentId) return -1;
-        if (b.student?.id === lastScannedStudentId) return 1;
+        if (a.student.id === lastScannedStudentId) return -1;
+        if (b.student.id === lastScannedStudentId) return 1;
         return 0;
       });
   }, [attendance, students, searchQuery, selectedClass, lastScannedStudentId]);
@@ -297,7 +307,7 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
           {/* Export CSV Button */}
           <div className="flex items-center gap-2 self-end sm:self-auto">
             <span className="text-xs text-slate-500 font-medium">
-              Showing {filteredRecords.length} of {attendance.length}
+              Showing {filteredRecords.length} of {students.length}
             </span>
             <button
               onClick={exportCsv}
@@ -401,10 +411,16 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
 
                       {/* 6. Linked NFC Card UID */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300/80 font-mono text-xs font-bold text-slate-800">
-                          <Radio className="w-3 h-3 text-emerald-600" />
-                          <span>{student.nfcCardUid}</span>
-                        </div>
+                        {student.nfcCardUid ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300/80 font-mono text-xs font-bold text-slate-800">
+                            <Radio className="w-3 h-3 text-emerald-600" />
+                            <span>{student.nfcCardUid}</span>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs font-medium text-slate-400">
+                            Not Assigned
+                          </span>
+                        )}
                       </td>
 
                       {/* 6. Status + 3 Vertical Dots Action Menu */}
@@ -460,7 +476,14 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
             <button
               type="button"
               onClick={() => {
-                handleCardTap(activeMenuData.student.nfcCardUid);
+                if (activeMenuData.student.nfcCardUid) {
+                  handleCardTap(activeMenuData.student.nfcCardUid);
+                } else {
+                  updateAttendanceStatus(
+                    activeMenuData.student.id,
+                    !activeMenuData.record.timeIn ? 'on_time' : 'checked_out'
+                  );
+                }
                 setOpenMenu(null);
               }}
               className="w-full px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex items-center gap-2 transition-colors cursor-pointer"
@@ -468,9 +491,13 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
               <Radio className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>
                 {!activeMenuData.record.timeIn
-                  ? 'Mark Sign In (Tap NFC)'
+                  ? activeMenuData.student.nfcCardUid
+                    ? 'Mark Sign In (Tap NFC)'
+                    : 'Mark Sign In'
                   : !activeMenuData.record.timeOut
-                    ? 'Mark Sign Out (Tap NFC)'
+                    ? activeMenuData.student.nfcCardUid
+                      ? 'Mark Sign Out (Tap NFC)'
+                      : 'Mark Sign Out'
                     : 'Tap NFC Card'}
               </span>
             </button>

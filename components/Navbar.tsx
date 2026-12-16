@@ -403,7 +403,7 @@ export default function Navbar({
                       onClick={() => {
                         if (
                           confirm(
-                            'Reset demo state back to default Nigerian school mock data?'
+                            "Clear today's attendance scan records for all students?"
                           )
                         ) {
                           resetToMockData();
@@ -413,7 +413,7 @@ export default function Navbar({
                       className="w-full px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reset Demo Data</span>
+                      <span>Clear Today&apos;s Attendance</span>
                     </button>
                     <button
                       type="button"

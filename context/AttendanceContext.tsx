@@ -9,8 +9,6 @@ import {
   StudentClass,
 } from '@/types/attendance';
 import {
-  INITIAL_STUDENTS,
-  INITIAL_ATTENDANCE,
   getCurrentTimeFormatted,
   evaluatePunctuality,
   generateWhatsAppMessage,
@@ -20,10 +18,10 @@ import {
 interface EnrollStudentInput {
   fullName: string;
   className: StudentClass;
-  admissionNumber: string;
+  admissionNumber?: string;
   parentName: string;
   parentPhone: string;
-  nfcCardUid: string;
+  nfcCardUid?: string;
   gender?: 'M' | 'F';
 }
 
@@ -32,6 +30,28 @@ export interface ToastMessage {
   title: string;
   message: string;
   type: 'success' | 'error';
+}
+
+export interface TapApiResponse {
+  status: 'success' | 'warning';
+  action:
+    | 'sign_in'
+    | 'sign_out'
+    | 'early_signout_warning'
+    | 'already_checked_out'
+    | 'unregistered_card';
+  student?: Student;
+  record?: AttendanceRecord;
+  timeDisplay?: string;
+  dateDisplay?: string;
+  timeIn?: string;
+  timeOut?: string;
+  elapsedMinutes?: number;
+  remainingMinutes?: number;
+  identifier?: string;
+  message?: string;
+  result?: ScanResult;
+  error?: string;
 }
 
 interface AttendanceContextType {
@@ -48,14 +68,17 @@ interface AttendanceContextType {
   nfcStatusText: string;
   toggleNfcListening: () => Promise<void>;
   handleCardTap: (cardUid: string) => ScanResult;
+  processNfcTap: (payload: {
+    cardUid: string;
+  }) => Promise<TapApiResponse>;
   updateAttendanceStatus: (
     studentId: string,
     status: 'on_time' | 'late' | 'checked_out' | 'not_scanned'
   ) => void;
-  enrollStudent: (data: EnrollStudentInput) => Student;
-  bulkEnrollStudents: (rows: EnrollStudentInput[]) => Student[];
-  updateStudent: (studentId: string, data: Partial<Student>) => void;
-  deleteStudent: (studentId: string) => void;
+  enrollStudent: (data: EnrollStudentInput) => Promise<Student>;
+  bulkEnrollStudents: (rows: EnrollStudentInput[]) => Promise<Student[]>;
+  updateStudent: (studentId: string, data: Partial<Student>) => Promise<Student>;
+  deleteStudent: (studentId: string) => Promise<void>;
   reassignCard: (studentId: string, newUid: string) => void;
   exportCsv: () => void;
   resetToMockData: () => void;
@@ -67,15 +90,15 @@ interface AttendanceContextType {
   isAuthenticated: boolean;
   isAuthReady: boolean;
   adminUsername: string;
-  login: (username: string, rememberMe?: boolean) => void;
+  login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
   logout: () => void;
 }
 
 const AttendanceContext = createContext<AttendanceContextType | undefined>(undefined);
 
 export function AttendanceProvider({ children }: { children: React.ReactNode }) {
-  const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(INITIAL_ATTENDANCE);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [activeView, setActiveView] = useState<'dashboard' | 'directory'>('dashboard');
   const [lastScannedStudentId, setLastScannedStudentId] = useState<string | null>(null);
   const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
@@ -105,31 +128,6 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
-  const login = useCallback((username: string, rememberMe = true) => {
-    const cleanUser = username.trim() || 'Admin';
-    setIsAuthenticated(true);
-    setAdminUsername(cleanUser);
-    if (typeof window !== 'undefined') {
-      const payload = JSON.stringify({ username: cleanUser });
-      window.localStorage.removeItem('smartgate_auth');
-      window.sessionStorage.removeItem('smartgate_auth');
-      if (rememberMe) {
-        window.localStorage.setItem('smartgate_auth', payload);
-      } else {
-        window.sessionStorage.setItem('smartgate_auth', payload);
-      }
-    }
-  }, []);
-
-  const logout = useCallback(() => {
-    setIsAuthenticated(false);
-    setAdminUsername('');
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem('smartgate_auth');
-      window.sessionStorage.removeItem('smartgate_auth');
-    }
-  }, []);
-
   const showToast = useCallback(
     (title: string, message: string, type: 'success' | 'error' = 'success') => {
       setToast({ id: Date.now(), title, message, type });
@@ -149,10 +147,101 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     return () => clearTimeout(timer);
   }, [toast]);
 
+  const login = useCallback(
+    async (
+      username: string,
+      password: string,
+      rememberMe = true
+    ): Promise<void> => {
+      const cleanUser = username.trim();
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanUser, password }),
+      });
+
+      const body = (await res.json()) as {
+        ok?: boolean;
+        user?: { id: string; username: string; role: string };
+        message?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !body.ok || !body.user) {
+        const errMsg = body.error || 'Invalid username or password.';
+        showToast('Login Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      const authenticatedUser = body.user.username;
+      setIsAuthenticated(true);
+      setAdminUsername(authenticatedUser);
+
+      if (typeof window !== 'undefined') {
+        const payload = JSON.stringify({
+          username: authenticatedUser,
+          role: body.user.role,
+        });
+        window.localStorage.removeItem('smartgate_auth');
+        window.sessionStorage.removeItem('smartgate_auth');
+        if (rememberMe) {
+          window.localStorage.setItem('smartgate_auth', payload);
+        } else {
+          window.sessionStorage.setItem('smartgate_auth', payload);
+        }
+      }
+
+      showToast(
+        'Login Successful',
+        body.message ||
+          `Welcome back, ${authenticatedUser}! Opening Seed of Glory Attendance Dashboard...`,
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  const logout = useCallback(() => {
+    setIsAuthenticated(false);
+    setAdminUsername('');
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('smartgate_auth');
+      window.sessionStorage.removeItem('smartgate_auth');
+    }
+  }, []);
+
   // Web NFC state
   const [isNfcListening, setIsNfcListening] = useState(false);
   const [nfcSupported, setNfcSupported] = useState(false);
   const [nfcStatusText, setNfcStatusText] = useState('NFC Standby');
+
+  // Hydrate students & today's attendance from Neon Postgres on mount and auth change
+  useEffect(() => {
+    let active = true;
+    async function loadFromDatabase() {
+      try {
+        const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          students?: Student[];
+          attendance?: AttendanceRecord[];
+        };
+        if (!active) return;
+        if (Array.isArray(data.students)) {
+          setStudents(data.students);
+        }
+        if (Array.isArray(data.attendance)) {
+          setAttendance(data.attendance);
+        }
+      } catch {
+        // Keep initial state if offline
+      }
+    }
+    void loadFromDatabase();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   // Check Web NFC availability on client mount
   useEffect(() => {
@@ -175,10 +264,11 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     }
   }, [lastScannedStudentId]);
 
-  // Derived KPI statistics
+  // Derived KPI statistics across all database students
   const kpiStats = useMemo<KpiSummary>(() => {
     const totalEnrolled = students.length;
     const activeNfcCards = students.filter((s) => Boolean(s.nfcCardUid)).length;
+    const attendanceByStudent = new Map(attendance.map((rec) => [rec.studentId, rec]));
 
     let signedInToday = 0;
     let onTimeCount = 0;
@@ -187,8 +277,9 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     let stillOnCampusCount = 0;
     let notYetScannedCount = 0;
 
-    attendance.forEach((rec) => {
-      if (rec.timeIn) {
+    students.forEach((student) => {
+      const rec = attendanceByStudent.get(student.id);
+      if (rec?.timeIn) {
         signedInToday += 1;
         if (rec.signInStatus === 'on_time') onTimeCount += 1;
         if (rec.signInStatus === 'late') lateCount += 1;
@@ -196,9 +287,9 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
         notYetScannedCount += 1;
       }
 
-      if (rec.campusStatus === 'checked_out') {
+      if (rec?.campusStatus === 'checked_out') {
         signedOutCount += 1;
-      } else if (rec.campusStatus === 'in_school') {
+      } else if (rec?.campusStatus === 'in_school') {
         stillOnCampusCount += 1;
       }
     });
@@ -223,7 +314,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       const timeFormatted = getCurrentTimeFormatted(now);
       const punctuality = evaluatePunctuality(now);
 
-      // Find bound student
+      // Find bound student strictly by NFC Card UID
       const student = students.find(
         (s) => s.nfcCardUid.toUpperCase() === normalizedUid
       );
@@ -304,11 +395,59 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
         setLastScannedStudentId(student.id);
         setLastScanResult(result);
+
+        void fetch('/api/attendance/tap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cardUid: normalizedUid }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.record) {
+              setAttendance((prev) =>
+                prev.map((a) => (a.studentId === student.id ? data.record : a))
+              );
+            }
+          })
+          .catch(() => {});
+
         return result;
       }
 
-      // Case 3: Second Tap of the Day -> Sign Out
+      // Case 3: Second Tap of the Day -> Check 30-Minute Minimum Cooldown Before Sign Out
       if (existingRecord.timeIn && !existingRecord.timeOut) {
+        const signInTimestamp = existingRecord.timeInRaw
+          ? new Date(existingRecord.timeInRaw).getTime()
+          : now.getTime();
+        const elapsedMs = Math.max(0, now.getTime() - signInTimestamp);
+        const cooldownMs = 30 * 60 * 1000;
+
+        if (elapsedMs < cooldownMs) {
+          const elapsedMinutes = Math.floor(elapsedMs / 60000);
+          const remainingMinutes = Math.max(
+            1,
+            Math.ceil((cooldownMs - elapsedMs) / 60000)
+          );
+          const result: ScanResult = {
+            timestamp: timeFormatted,
+            cardUid: normalizedUid,
+            action: 'early_signout_warning',
+            student,
+            record: existingRecord,
+            elapsedMinutes,
+            remainingMinutes,
+            statusBadge: {
+              label: `Cooldown Active (${remainingMinutes}m left)`,
+              variant: 'amber',
+            },
+            headline: 'Early Sign-Out Blocked',
+            subtext: `Sign-out requires at least 30 minutes after check-in. Wait ${remainingMinutes} more minute(s).`,
+          };
+          setLastScannedStudentId(student.id);
+          setLastScanResult(result);
+          return result;
+        }
+
         const whatsAppMsg = generateWhatsAppMessage('sign_out', student, timeFormatted);
 
         const updatedRecord: AttendanceRecord = {
@@ -348,6 +487,22 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
         setLastScannedStudentId(student.id);
         setLastScanResult(result);
+
+        void fetch('/api/attendance/tap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cardUid: normalizedUid }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.record) {
+              setAttendance((prev) =>
+                prev.map((a) => (a.studentId === student.id ? data.record : a))
+              );
+            }
+          })
+          .catch(() => {});
+
         return result;
       }
 
@@ -377,6 +532,46 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       return result;
     },
     [students, attendance]
+  );
+
+  // Async NFC Tap API Processor (Matches NFC Card UID and updates Neon DB)
+  const processNfcTap = useCallback(
+    async (payload: {
+      cardUid: string;
+    }): Promise<TapApiResponse> => {
+      const res = await fetch('/api/attendance/tap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await res.json()) as TapApiResponse;
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to record NFC attendance.');
+      }
+
+      if (data.result) {
+        setLastScanResult(data.result);
+      }
+
+      if (data.student && data.record) {
+        const savedRecord = data.record;
+        const targetStudentId = data.student.id;
+        setLastScannedStudentId(targetStudentId);
+        setAttendance((prev) => {
+          const exists = prev.some((a) => a.studentId === targetStudentId);
+          if (exists) {
+            return prev.map((a) =>
+              a.studentId === targetStudentId ? savedRecord : a
+            );
+          }
+          return [savedRecord, ...prev];
+        });
+      }
+
+      return data;
+    },
+    []
   );
 
   // Web NFC Toggle for Real Hardware (Android Chrome)
@@ -501,93 +696,223 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       if (status !== 'not_scanned') {
         setLastScannedStudentId(studentId);
       }
+
+      void fetch(`/api/attendance/${encodeURIComponent(studentId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      }).catch(() => {});
     },
     [students]
   );
 
-  // Student Enrollment
-  const enrollStudent = useCallback((data: EnrollStudentInput): Student => {
-    const newStudent: Student = {
-      id: `std-${Date.now().toString().slice(-4)}`,
-      admissionNumber: data.admissionNumber.trim().toUpperCase(),
-      fullName: data.fullName.trim(),
-      className: data.className,
-      parentName: data.parentName.trim(),
-      parentPhone: data.parentPhone.trim(),
-      nfcCardUid: data.nfcCardUid.trim().toUpperCase(),
-      gender: data.gender || 'M',
-    };
+  // Student Enrollment (Prisma API + Success Toast)
+  const enrollStudent = useCallback(
+    async (data: EnrollStudentInput): Promise<Student> => {
+      const payload = {
+        admissionNumber: (data.admissionNumber || '').trim().toUpperCase(),
+        fullName: data.fullName.trim(),
+        className: data.className,
+        parentName: data.parentName.trim(),
+        parentPhone: data.parentPhone.trim(),
+        nfcCardUid: (data.nfcCardUid || '').trim().toUpperCase(),
+        gender: data.gender || 'M',
+      };
 
-    setStudents((prev) => [newStudent, ...prev]);
+      const res = await fetch('/api/students', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
-    // Also register an empty attendance record for today
-    const newRecord: AttendanceRecord = {
-      id: `att-${Date.now().toString().slice(-4)}`,
-      studentId: newStudent.id,
-      date: new Date().toISOString().split('T')[0],
-      timeIn: null,
-      signInStatus: 'not_scanned',
-      timeOut: null,
-      campusStatus: 'absent',
-      whatsAppStatus: 'pending',
-    };
+      const body = (await res.json()) as {
+        student?: Student;
+        attendance?: AttendanceRecord;
+        message?: string;
+        error?: string;
+      };
 
-    setAttendance((prev) => [newRecord, ...prev]);
-    return newStudent;
-  }, []);
+      if (!res.ok || !body.student) {
+        const errMsg = body.error || 'Failed to enroll student.';
+        showToast('Enrollment Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
 
-  // Bulk Student Enrollment
-  const bulkEnrollStudents = useCallback((rows: EnrollStudentInput[]): Student[] => {
-    const timestamp = Date.now();
-    const todayStr = new Date().toISOString().split('T')[0];
+      const savedStudent = body.student;
+      const savedAttendance = body.attendance;
 
-    const newStudents: Student[] = rows.map((data, index) => ({
-      id: `std-${timestamp}-${index}`,
-      admissionNumber: data.admissionNumber.trim().toUpperCase(),
-      fullName: data.fullName.trim(),
-      className: data.className,
-      parentName: data.parentName.trim(),
-      parentPhone: data.parentPhone.trim(),
-      nfcCardUid: data.nfcCardUid.trim().toUpperCase(),
-      gender: data.gender || 'M',
-    }));
+      setStudents((prev) => [
+        savedStudent,
+        ...prev.filter((s) => s.id !== savedStudent.id),
+      ]);
 
-    const newRecords: AttendanceRecord[] = newStudents.map((student, index) => ({
-      id: `att-${timestamp}-${index}`,
-      studentId: student.id,
-      date: todayStr,
-      timeIn: null,
-      signInStatus: 'not_scanned',
-      timeOut: null,
-      campusStatus: 'absent',
-      whatsAppStatus: 'pending',
-    }));
+      if (savedAttendance) {
+        setAttendance((prev) => [
+          savedAttendance,
+          ...prev.filter((a) => a.studentId !== savedStudent.id),
+        ]);
+      }
 
-    setStudents((prev) => [...newStudents, ...prev]);
-    setAttendance((prev) => [...newRecords, ...prev]);
-    return newStudents;
-  }, []);
+      showToast(
+        'Student Added',
+        body.message ||
+          `${savedStudent.fullName} (${savedStudent.admissionNumber}) enrolled successfully.`,
+        'success'
+      );
 
-  // Update Student
-  const updateStudent = useCallback((studentId: string, data: Partial<Student>) => {
-    setStudents((prev) =>
-      prev.map((s) => (s.id === studentId ? { ...s, ...data } : s))
-    );
-  }, []);
+      return savedStudent;
+    },
+    [showToast]
+  );
 
-  // Delete Student
-  const deleteStudent = useCallback((studentId: string) => {
-    setStudents((prev) => prev.filter((s) => s.id !== studentId));
-    setAttendance((prev) => prev.filter((a) => a.studentId !== studentId));
-  }, []);
+  // Bulk Student Enrollment (Prisma API + Success Toast)
+  const bulkEnrollStudents = useCallback(
+    async (rows: EnrollStudentInput[]): Promise<Student[]> => {
+      const timestamp = Date.now();
+      const payloadRows = rows.map((data, index) => ({
+        id: `std-${timestamp}-${index}`,
+        admissionNumber: (data.admissionNumber || '').trim().toUpperCase(),
+        fullName: data.fullName.trim(),
+        className: data.className,
+        parentName: data.parentName.trim(),
+        parentPhone: data.parentPhone.trim(),
+        nfcCardUid: (data.nfcCardUid || '').trim().toUpperCase(),
+        gender: data.gender || 'M',
+      }));
+
+      const res = await fetch('/api/students/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ students: payloadRows }),
+      });
+
+      const body = (await res.json()) as {
+        students?: Student[];
+        attendance?: AttendanceRecord[];
+        count?: number;
+        message?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !Array.isArray(body.students)) {
+        const errMsg = body.error || 'Failed to upload students in bulk.';
+        showToast('Bulk Upload Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      const savedStudents = body.students;
+      const savedAttendance = Array.isArray(body.attendance)
+        ? body.attendance
+        : [];
+
+      const uploadedIds = new Set(savedStudents.map((s) => s.id));
+      const uploadedStudentIds = new Set(savedAttendance.map((a) => a.studentId));
+
+      setStudents((prev) => [
+        ...savedStudents,
+        ...prev.filter((s) => !uploadedIds.has(s.id)),
+      ]);
+
+      if (savedAttendance.length > 0) {
+        setAttendance((prev) => [
+          ...savedAttendance,
+          ...prev.filter((a) => !uploadedStudentIds.has(a.studentId)),
+        ]);
+      }
+
+      showToast(
+        'Bulk Upload Successful',
+        body.message ||
+          `${savedStudents.length} student${savedStudents.length === 1 ? '' : 's'} uploaded successfully.`,
+        'success'
+      );
+
+      return savedStudents;
+    },
+    [showToast]
+  );
+
+  // Update Student (Prisma API + Toast)
+  const updateStudent = useCallback(
+    async (studentId: string, data: Partial<Student>): Promise<Student> => {
+      const res = await fetch(`/api/students/${encodeURIComponent(studentId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+
+      const body = (await res.json()) as {
+        student?: Student;
+        error?: string;
+      };
+
+      if (!res.ok || !body.student) {
+        const errMsg = body.error || 'Failed to update student profile.';
+        showToast('Update Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      const savedStudent = body.student;
+      setStudents((prev) =>
+        prev.map((s) => (s.id === studentId ? savedStudent : s))
+      );
+
+      showToast(
+        'Student Updated',
+        `${savedStudent.fullName} (${savedStudent.admissionNumber}) updated successfully.`,
+        'success'
+      );
+
+      return savedStudent;
+    },
+    [showToast]
+  );
+
+  // Delete Student (Prisma API + Toast)
+  const deleteStudent = useCallback(
+    async (studentId: string): Promise<void> => {
+      const targetStudent = students.find((s) => s.id === studentId);
+      const res = await fetch(`/api/students/${encodeURIComponent(studentId)}`, {
+        method: 'DELETE',
+      });
+
+      const body = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        const errMsg = body.error || 'Failed to delete student record.';
+        showToast('Delete Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      setStudents((prev) => prev.filter((s) => s.id !== studentId));
+      setAttendance((prev) => prev.filter((a) => a.studentId !== studentId));
+
+      showToast(
+        'Student Deleted',
+        `${targetStudent?.fullName || 'Student'} has been removed from the database.`,
+        'success'
+      );
+    },
+    [students, showToast]
+  );
 
   // Reassign Card UID
   const reassignCard = useCallback((studentId: string, newUid: string) => {
+    const cleanUid = newUid.trim().toUpperCase();
     setStudents((prev) =>
       prev.map((s) =>
-        s.id === studentId ? { ...s, nfcCardUid: newUid.trim().toUpperCase() } : s
+        s.id === studentId ? { ...s, nfcCardUid: cleanUid } : s
       )
     );
+
+    void fetch(`/api/students/${encodeURIComponent(studentId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nfcCardUid: cleanUid }),
+    }).catch(() => {});
   }, []);
 
   // Export Attendance Register as CSV
@@ -653,12 +978,19 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     document.body.removeChild(link);
   }, [attendance, students]);
 
-  // Reset to initial mock data
+  // Reset today's attendance records in the database
   const resetToMockData = useCallback(() => {
-    setStudents(INITIAL_STUDENTS);
-    setAttendance(INITIAL_ATTENDANCE);
     setLastScanResult(null);
     setLastScannedStudentId(null);
+
+    void fetch('/api/reset', { method: 'POST' })
+      .then(() => fetch('/api/bootstrap', { cache: 'no-store' }))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.students) setStudents(data.students);
+        if (data?.attendance) setAttendance(data.attendance);
+      })
+      .catch(() => {});
   }, []);
 
   return (
@@ -677,6 +1009,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
         nfcStatusText,
         toggleNfcListening,
         handleCardTap,
+        processNfcTap,
         updateAttendanceStatus,
         enrollStudent,
         bulkEnrollStudents,

@@ -55,6 +55,7 @@ export default function DirectoryView() {
   const [editNfcMessage, setEditNfcMessage] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSuccess, setEditSuccess] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const editScanAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export default function DirectoryView() {
 
   // Delete Confirmation Modal State
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Filter students
   const filteredStudents = useMemo(() => {
@@ -141,9 +143,9 @@ export default function DirectoryView() {
 
   const formattedEditPhone = formatNigerianPhone(editParentPhone);
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingStudent) return;
+    if (!editingStudent || isSavingEdit) return;
     setEditError(null);
 
     if (!editFullName.trim()) {
@@ -164,32 +166,44 @@ export default function DirectoryView() {
       );
       return;
     }
-    if (!editNfcCardUid.trim()) {
-      setEditError('Please enter or scan an NFC Card UID.');
-      return;
+
+    setIsSavingEdit(true);
+    try {
+      await updateStudent(editingStudent.id, {
+        fullName: editFullName.trim(),
+        className: editClassName,
+        gender: editGender,
+        admissionNumber: editAdmissionNumber.trim().toUpperCase(),
+        parentName: editParentName.trim(),
+        parentPhone: formattedEditPhone,
+        nfcCardUid: editNfcCardUid.trim().toUpperCase(),
+      });
+
+      setEditSuccess(true);
+      setTimeout(() => {
+        setEditingStudent(null);
+        setEditSuccess(false);
+      }, 650);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to update student.';
+      setEditError(msg);
+    } finally {
+      setIsSavingEdit(false);
     }
-
-    updateStudent(editingStudent.id, {
-      fullName: editFullName.trim(),
-      className: editClassName,
-      gender: editGender,
-      admissionNumber: editAdmissionNumber.trim().toUpperCase(),
-      parentName: editParentName.trim(),
-      parentPhone: formattedEditPhone,
-      nfcCardUid: editNfcCardUid.trim().toUpperCase(),
-    });
-
-    setEditSuccess(true);
-    setTimeout(() => {
-      setEditingStudent(null);
-      setEditSuccess(false);
-    }, 900);
   };
 
-  const handleConfirmDelete = () => {
-    if (!deletingStudent) return;
-    deleteStudent(deletingStudent.id);
-    setDeletingStudent(null);
+  const handleConfirmDelete = async () => {
+    if (!deletingStudent || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      await deleteStudent(deletingStudent.id);
+      setDeletingStudent(null);
+    } catch {
+      // Error toast is already displayed by deleteStudent
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -316,10 +330,16 @@ export default function DirectoryView() {
 
                       {/* Linked NFC Card UID */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300/80 font-mono text-xs font-bold text-slate-800">
-                          <Radio className="w-3 h-3 text-emerald-600" />
-                          <span>{student.nfcCardUid}</span>
-                        </div>
+                        {student.nfcCardUid ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-300/80 font-mono text-xs font-bold text-slate-800">
+                            <Radio className="w-3 h-3 text-emerald-600" />
+                            <span>{student.nfcCardUid}</span>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs font-medium text-slate-400">
+                            Not Assigned
+                          </span>
+                        )}
                       </td>
 
                       {/* Actions */}
@@ -535,22 +555,11 @@ export default function DirectoryView() {
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
-                    required
+                    placeholder="Optional (e.g. 04:A2:8F:B1:9C:3E:80)"
                     value={editNfcCardUid}
                     onChange={(e) => setEditNfcCardUid(e.target.value.toUpperCase())}
                     className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
-                  <button
-                    type="button"
-                    onClick={handleCaptureCard}
-                    className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors shrink-0 cursor-pointer ${
-                      isCapturingNfc
-                        ? 'bg-amber-500 hover:bg-amber-600 text-white animate-pulse'
-                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    }`}
-                  >
-                    {isCapturingNfc ? 'Tap Card (Cancel)' : 'Scan Card'}
-                  </button>
                 </div>
                 {editNfcMessage && (
                   <p className="text-xs text-slate-600 font-medium">
@@ -570,9 +579,10 @@ export default function DirectoryView() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+                  disabled={isSavingEdit}
+                  className="px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white rounded-xl shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
                 >
-                  Save Changes
+                  {isSavingEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -626,9 +636,10 @@ export default function DirectoryView() {
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-sm transition-colors cursor-pointer"
+                disabled={isDeleting}
+                className="px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl shadow-sm transition-colors cursor-pointer"
               >
-                Delete Student
+                {isDeleting ? 'Deleting...' : 'Delete Student'}
               </button>
             </div>
           </div>

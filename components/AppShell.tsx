@@ -18,17 +18,22 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   const isAuthRoute = pathname === '/login';
+  const isPublicStudentRoute =
+    pathname === '/attendance_sucess' ||
+    pathname === '/attendance_warning' ||
+    pathname === '/scan';
+  const isStandaloneRoute = isAuthRoute || isPublicStudentRoute;
 
   useEffect(() => {
-    if (!isAuthReady) return;
+    if (!isAuthReady || isPublicStudentRoute) return;
     if (!isAuthenticated && !isAuthRoute) {
       router.replace('/login');
     } else if (isAuthenticated && isAuthRoute) {
       router.replace('/dashboard');
     }
-  }, [isAuthReady, isAuthenticated, isAuthRoute, router]);
+  }, [isAuthReady, isAuthenticated, isAuthRoute, isPublicStudentRoute, router]);
 
-  if (!isAuthReady || (!isAuthenticated && !isAuthRoute)) {
+  if (!isPublicStudentRoute && (!isAuthReady || (!isAuthenticated && !isAuthRoute))) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center">
         <ToastBanner />
@@ -46,7 +51,7 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (isAuthRoute) {
+  if (isStandaloneRoute) {
     return (
       <>
         <ToastBanner />

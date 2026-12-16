@@ -16,7 +16,7 @@ import {
 
 export default function LoginView() {
   const router = useRouter();
-  const { showToast, login } = useAttendance();
+  const { login } = useAttendance();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -27,11 +27,11 @@ export default function LoginView() {
 
   const handleFillDemo = () => {
     setUsername('admin');
-    setPassword('smartgate2026');
+    setPassword('12345678');
     setErrorMsg(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -46,17 +46,16 @@ export default function LoginView() {
     }
 
     setIsSubmitting(true);
-
-    setTimeout(() => {
-      setIsSubmitting(false);
-      login(trimmedUser, rememberMe);
-      showToast(
-        'Login Successful',
-        `Welcome back, ${trimmedUser}! Opening Seed of Glory Attendance Dashboard...`,
-        'success'
-      );
+    try {
+      await login(trimmedUser, password, rememberMe);
       router.push('/dashboard');
-    }, 550);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Invalid username or password.';
+      setErrorMsg(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

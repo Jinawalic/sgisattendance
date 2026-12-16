@@ -45,7 +45,12 @@ export interface AttendanceRecord {
   isRecentScan?: boolean;
 }
 
-export type ScanActionType = 'sign_in' | 'sign_out' | 'already_checked_out' | 'unregistered_card';
+export type ScanActionType =
+  | 'sign_in'
+  | 'sign_out'
+  | 'early_signout_warning'
+  | 'already_checked_out'
+  | 'unregistered_card';
 
 export interface ScanResult {
   timestamp: string;
@@ -53,6 +58,8 @@ export interface ScanResult {
   action: ScanActionType;
   student?: Student;
   record?: AttendanceRecord;
+  elapsedMinutes?: number;
+  remainingMinutes?: number;
   statusBadge: {
     label: string;
     variant: 'emerald' | 'amber' | 'blue' | 'rose';

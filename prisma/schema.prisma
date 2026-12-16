@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Student {
+  id                String             @id
+  admissionNumber   String             @unique @map("admission_number")
+  fullName          String             @map("full_name")
+  className         String             @map("class_name")
+  parentName        String             @map("parent_name")
+  parentPhone       String             @map("parent_phone")
+  nfcCardUid        String?            @unique @map("nfc_card_uid")
+  gender            String             @default("M")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+  attendanceRecords AttendanceRecord[]
+
+  @@map("students")
+}
+
+model AttendanceRecord {
+  id                 String   @id
+  studentId          String   @map("student_id")
+  attendanceDate     DateTime @default(dbgenerated("CURRENT_DATE")) @map("attendance_date") @db.Date
+  timeIn             String?  @map("time_in")
+  timeInRaw          String?  @map("time_in_raw")
+  signInStatus       String   @default("not_scanned") @map("sign_in_status")
+  timeOut            String?  @map("time_out")
+  timeOutRaw         String?  @map("time_out_raw")
+  campusStatus       String   @default("absent") @map("campus_status")
+  whatsAppStatus     String   @default("pending") @map("whatsapp_status")
+  lastMessagePreview String?  @map("last_message_preview")
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  student            Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, attendanceDate])
+  @@index([attendanceDate], map: "idx_attendance_date")
+  @@map("attendance_records")
+}
+
+model AdminUser {
+  id           String   @id
+  username     String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   @default("admin")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@map("admin_users")
+}
