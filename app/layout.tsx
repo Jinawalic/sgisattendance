@@ -6,10 +6,6 @@ export const metadata: Metadata = {
   title: 'SmartGate NFC — Seed of Glory International Schools',
   description:
     'Real-time contactless RFID/NFC attendance management with automated WhatsApp arrival & departure notifications for Seed of Glory International Schools.',
-  icons: {
-    icon: '/logo.png',
-    apple: '/logo.png',
-  },
 };
 
 export default function RootLayout({

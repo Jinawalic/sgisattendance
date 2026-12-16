@@ -1,7 +1,9 @@
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 import { getPrisma, toAttendanceDto, toStudentDto } from '@/lib/prisma';
-import { forwardWhatsAppNotification } from '@/lib/whatsapp';
-import type { WhatsAppDeliveryInfo } from '@/types/attendance';
+import {
+  buildCustomWhatsAppMessage,
+  forwardWhatsAppNotification,
+} from '@/lib/whatsapp';
 
 const SCHOOL_TIMEZONE = 'Africa/Lagos';
 
@@ -113,7 +115,13 @@ export async function PATCH(
     let campusStatus = 'absent';
     let whatsappStatus = 'pending';
     let preview: string | null = null;
-    let whatsappDelivery: WhatsAppDeliveryInfo | undefined;
+    let backgroundDispatch:
+      | {
+          type: 'sign_in' | 'sign_out';
+          timeFormatted: string;
+          punctualityStatus?: 'on_time' | 'late';
+        }
+      | null = null;
 
     if (status === 'checked_out') {
       timeIn = existing?.timeIn || timeFormatted;
@@ -126,31 +134,34 @@ export async function PATCH(
       timeOutRaw = existing?.timeOutRaw || now.toISOString();
       campusStatus = 'checked_out';
 
-      const forwarded = await forwardWhatsAppNotification({
+      preview = buildCustomWhatsAppMessage({
         type: 'sign_out',
         student,
         timeFormatted: timeOut,
         dateFormatted,
       });
-      whatsappStatus = forwarded.whatsAppStatus;
-      preview = forwarded.delivery.messageText;
-      whatsappDelivery = forwarded.delivery;
+      backgroundDispatch = {
+        type: 'sign_out',
+        timeFormatted: timeOut,
+      };
     } else if (status === 'on_time' || status === 'late') {
       timeIn = existing?.timeIn || timeFormatted;
       timeInRaw = existing?.timeInRaw || now.toISOString();
       signInStatus = status;
       campusStatus = 'in_school';
 
-      const forwarded = await forwardWhatsAppNotification({
+      preview = buildCustomWhatsAppMessage({
         type: 'sign_in',
         student,
         timeFormatted: timeIn,
         dateFormatted,
         punctualityStatus: status,
       });
-      whatsappStatus = forwarded.whatsAppStatus;
-      preview = forwarded.delivery.messageText;
-      whatsappDelivery = forwarded.delivery;
+      backgroundDispatch = {
+        type: 'sign_in',
+        timeFormatted: timeIn,
+        punctualityStatus: status,
+      };
     }
 
     const savedRow = await prisma.attendanceRecord.upsert({
@@ -198,9 +209,31 @@ export async function PATCH(
       },
     });
 
+    const savedRecord = toAttendanceDto(savedRow);
+
+    if (backgroundDispatch) {
+      const dispatchPayload = backgroundDispatch;
+      after(async () => {
+        try {
+          const { whatsAppStatus } = await forwardWhatsAppNotification({
+            type: dispatchPayload.type,
+            student,
+            timeFormatted: dispatchPayload.timeFormatted,
+            dateFormatted,
+            punctualityStatus: dispatchPayload.punctualityStatus,
+          });
+          await prisma.attendanceRecord.update({
+            where: { id: savedRecord.id },
+            data: { whatsAppStatus },
+          });
+        } catch (err) {
+          console.error('Background WhatsApp manual update dispatch failed:', err);
+        }
+      });
+    }
+
     return Response.json({
-      record: toAttendanceDto(savedRow),
-      whatsappDelivery,
+      record: savedRecord,
     });
   } catch (error) {
     const message =

@@ -1,6 +1,7 @@
+import { after } from 'next/server';
 import { getPrisma, toAttendanceDto, toStudentDto } from '@/lib/prisma';
 import {
-  buildWhatsAppForwardUrl,
+  buildCustomWhatsAppMessage,
   forwardWhatsAppNotification,
 } from '@/lib/whatsapp';
 import { ScanResult, Student } from '@/types/attendance';
@@ -186,7 +187,7 @@ export async function POST(request: Request) {
 
     // Case 1: First Tap of the Day -> Sign In
     if (!existing || !existing.timeIn) {
-      const { whatsAppStatus, delivery } = await forwardWhatsAppNotification({
+      const customMessage = buildCustomWhatsAppMessage({
         type: 'sign_in',
         student,
         timeFormatted,
@@ -208,8 +209,8 @@ export async function POST(request: Request) {
           timeOut: null,
           timeOutRaw: null,
           campusStatus: 'in_school',
-          whatsAppStatus,
-          lastMessagePreview: delivery.messageText,
+          whatsAppStatus: 'pending',
+          lastMessagePreview: customMessage,
         },
         create: {
           id: existing ? existing.id : `att-${student.id}-${todayStr}`,
@@ -221,13 +222,33 @@ export async function POST(request: Request) {
           timeOut: null,
           timeOutRaw: null,
           campusStatus: 'in_school',
-          whatsAppStatus,
-          lastMessagePreview: delivery.messageText,
+          whatsAppStatus: 'pending',
+          lastMessagePreview: customMessage,
         },
         select: ATTENDANCE_SELECT,
       });
 
       const record = toAttendanceDto(savedRow);
+
+      // Dispatch WhatsApp alert automatically in the background after sending response
+      after(async () => {
+        try {
+          const { whatsAppStatus } = await forwardWhatsAppNotification({
+            type: 'sign_in',
+            student,
+            timeFormatted,
+            dateFormatted: dateDisplay,
+            punctualityStatus: punctuality,
+          });
+          await prisma.attendanceRecord.update({
+            where: { id: record.id },
+            data: { whatsAppStatus },
+          });
+        } catch (err) {
+          console.error('Background WhatsApp sign-in dispatch failed:', err);
+        }
+      });
+
       const isLate = punctuality === 'late';
       const result: ScanResult = {
         timestamp: timeFormatted,
@@ -242,15 +263,10 @@ export async function POST(request: Request) {
         headline: `Welcome, ${student.fullName.split(' ')[0]}!`,
         subtext: `Signed in at ${timeDisplay} • Class: ${student.className}`,
         whatsAppPreview: {
-          recipient: delivery.recipientName,
-          phoneNumber: delivery.recipientPhone || student.parentPhone,
+          recipient: student.parentName,
+          phoneNumber: student.parentPhone,
           timestamp: timeFormatted,
-          messageText: delivery.messageText,
-          whatsappUrl:
-            delivery.whatsappUrl ||
-            buildWhatsAppForwardUrl(student.parentPhone, delivery.messageText),
-          delivered: delivery.delivered,
-          mode: delivery.mode,
+          messageText: customMessage,
         },
       };
 
@@ -261,7 +277,6 @@ export async function POST(request: Request) {
         record,
         timeDisplay,
         dateDisplay,
-        whatsappDelivery: delivery,
         result,
       });
     }
@@ -317,7 +332,7 @@ export async function POST(request: Request) {
       }
 
       // 30+ minutes elapsed -> Sign Out Allowed
-      const { whatsAppStatus, delivery } = await forwardWhatsAppNotification({
+      const customMessage = buildCustomWhatsAppMessage({
         type: 'sign_out',
         student,
         timeFormatted,
@@ -330,13 +345,32 @@ export async function POST(request: Request) {
           timeOut: timeFormatted,
           timeOutRaw: now.toISOString(),
           campusStatus: 'checked_out',
-          whatsAppStatus,
-          lastMessagePreview: delivery.messageText,
+          whatsAppStatus: 'pending',
+          lastMessagePreview: customMessage,
         },
         select: ATTENDANCE_SELECT,
       });
 
       const record = toAttendanceDto(savedRow);
+
+      // Dispatch WhatsApp alert automatically in the background after sending response
+      after(async () => {
+        try {
+          const { whatsAppStatus } = await forwardWhatsAppNotification({
+            type: 'sign_out',
+            student,
+            timeFormatted,
+            dateFormatted: dateDisplay,
+          });
+          await prisma.attendanceRecord.update({
+            where: { id: record.id },
+            data: { whatsAppStatus },
+          });
+        } catch (err) {
+          console.error('Background WhatsApp sign-out dispatch failed:', err);
+        }
+      });
+
       const result: ScanResult = {
         timestamp: timeFormatted,
         cardUid: cardIdentifier,
@@ -350,15 +384,10 @@ export async function POST(request: Request) {
         headline: `Goodbye, ${student.fullName.split(' ')[0]}!`,
         subtext: `Signed out at ${timeDisplay} • Safe journey home`,
         whatsAppPreview: {
-          recipient: delivery.recipientName,
-          phoneNumber: delivery.recipientPhone || student.parentPhone,
+          recipient: student.parentName,
+          phoneNumber: student.parentPhone,
           timestamp: timeFormatted,
-          messageText: delivery.messageText,
-          whatsappUrl:
-            delivery.whatsappUrl ||
-            buildWhatsAppForwardUrl(student.parentPhone, delivery.messageText),
-          delivered: delivery.delivered,
-          mode: delivery.mode,
+          messageText: customMessage,
         },
       };
 
@@ -369,7 +398,6 @@ export async function POST(request: Request) {
         record,
         timeDisplay,
         dateDisplay,
-        whatsappDelivery: delivery,
         result,
       });
     }
