@@ -333,11 +333,10 @@ export default function StudentScanView() {
         <div className="bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-200/60 p-5 sm:p-8 text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
           <div className="flex flex-col items-center gap-3">
             <div
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center ring-8 shadow-sm ${
-                isSignOut
-                  ? 'bg-blue-100 text-blue-600 ring-blue-50'
-                  : 'bg-emerald-100 text-emerald-600 ring-emerald-50'
-              }`}
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center ring-8 shadow-sm ${isSignOut
+                ? 'bg-blue-100 text-blue-600 ring-blue-50'
+                : 'bg-emerald-100 text-emerald-600 ring-emerald-50'
+                }`}
             >
               {isSignOut ? (
                 <LogOut className="w-8 h-8 sm:w-10 sm:h-10" />
@@ -347,16 +346,14 @@ export default function StudentScanView() {
             </div>
 
             <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-                isSignOut
-                  ? 'bg-blue-50 text-blue-700 border-blue-200'
-                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${isSignOut
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}
             >
               <ShieldCheck
-                className={`w-3.5 h-3.5 ${
-                  isSignOut ? 'text-blue-600' : 'text-emerald-600'
-                }`}
+                className={`w-3.5 h-3.5 ${isSignOut ? 'text-blue-600' : 'text-emerald-600'
+                  }`}
               />
               <span>
                 {isSignOut ? 'Sign-Out Confirmed' : 'Attendance Confirmed'}
@@ -386,11 +383,10 @@ export default function StudentScanView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
             <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-4 flex items-center gap-3.5">
               <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  isSignOut
-                    ? 'bg-blue-100 text-blue-700'
-                    : 'bg-emerald-100 text-emerald-700'
-                }`}
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isSignOut
+                  ? 'bg-blue-100 text-blue-700'
+                  : 'bg-emerald-100 text-emerald-700'
+                  }`}
               >
                 <Clock className="w-5 h-5" />
               </div>
@@ -420,16 +416,14 @@ export default function StudentScanView() {
           </div>
 
           <div
-            className={`rounded-2xl border px-4 py-3 flex items-center justify-center gap-2.5 text-xs font-semibold ${
-              isSignOut
-                ? 'bg-blue-50/70 border-blue-200/80 text-blue-900'
-                : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
-            }`}
+            className={`rounded-2xl border px-4 py-3 flex items-center justify-center gap-2.5 text-xs font-semibold ${isSignOut
+              ? 'bg-blue-50/70 border-blue-200/80 text-blue-900'
+              : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
+              }`}
           >
             <MessageSquare
-              className={`w-4 h-4 shrink-0 ${
-                isSignOut ? 'text-blue-600' : 'text-emerald-600'
-              }`}
+              className={`w-4 h-4 shrink-0 ${isSignOut ? 'text-blue-600' : 'text-emerald-600'
+                }`}
             />
             <span>
               WhatsApp {isSignOut ? 'departure' : 'arrival'} notification has been
@@ -477,26 +471,23 @@ export default function StudentScanView() {
 
     return (
       <div
-        className={`bg-white rounded-3xl border shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 ${
-          isUnregistered ? 'border-rose-200/80' : 'border-amber-200/80'
-        }`}
+        className={`bg-white rounded-3xl border shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 ${isUnregistered ? 'border-rose-200/80' : 'border-amber-200/80'
+          }`}
       >
         <div
-          className={`h-2 w-full bg-gradient-to-r ${
-            isUnregistered
-              ? 'from-rose-500 via-red-500 to-amber-500'
-              : 'from-amber-400 via-amber-500 to-orange-500'
-          }`}
+          className={`h-2 w-full bg-gradient-to-r ${isUnregistered
+            ? 'from-rose-500 via-red-500 to-amber-500'
+            : 'from-amber-400 via-amber-500 to-orange-500'
+            }`}
         />
 
         <div className="p-6 sm:p-8 text-center space-y-5">
           <div className="flex flex-col items-center gap-3">
             <span
-              className={`inline-flex h-16 w-16 sm:h-20 sm:w-20 rounded-full items-center justify-center border ${
-                isUnregistered
-                  ? 'bg-rose-50 border-rose-200'
-                  : 'bg-amber-50 border-amber-200'
-              }`}
+              className={`inline-flex h-16 w-16 sm:h-20 sm:w-20 rounded-full items-center justify-center border ${isUnregistered
+                ? 'bg-rose-50 border-rose-200'
+                : 'bg-amber-50 border-amber-200'
+                }`}
             >
               {isUnregistered ? (
                 <ShieldAlert className="h-9 w-9 text-rose-600" />
@@ -506,11 +497,10 @@ export default function StudentScanView() {
             </span>
 
             <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
-                isUnregistered
-                  ? 'bg-rose-50 text-rose-700 border-rose-200'
-                  : 'bg-amber-50 text-amber-700 border-amber-200'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${isUnregistered
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+                }`}
             >
               {isTooEarly ? (
                 <Hourglass className="w-3.5 h-3.5" />
@@ -534,11 +524,10 @@ export default function StudentScanView() {
           </h1>
 
           <div
-            className={`rounded-2xl px-4 py-4 sm:px-5 border ${
-              isUnregistered
-                ? 'bg-rose-50/70 border-rose-100'
-                : 'bg-amber-50/70 border-amber-200/70'
-            }`}
+            className={`rounded-2xl px-4 py-4 sm:px-5 border ${isUnregistered
+              ? 'bg-rose-50/70 border-rose-100'
+              : 'bg-amber-50/70 border-amber-200/70'
+              }`}
           >
             {isTooEarly && (
               <p className="text-sm sm:text-base font-medium text-slate-800 leading-relaxed">
@@ -576,9 +565,8 @@ export default function StudentScanView() {
           <div className="pt-1 space-y-2.5">
             <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
               <div
-                className={`h-full transition-all duration-1000 ease-linear ${
-                  isUnregistered ? 'bg-rose-500' : 'bg-amber-500'
-                }`}
+                className={`h-full transition-all duration-1000 ease-linear ${isUnregistered ? 'bg-rose-500' : 'bg-amber-500'
+                  }`}
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -639,21 +627,8 @@ export default function StudentScanView() {
             <div className="h-2 w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />
 
             <div className="p-6 sm:p-8 text-center">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-4">
-                {webNfcAvailable ? (
-                  <>
-                    <Radio className="w-3.5 h-3.5" />
-                    Always-On Android Web NFC
-                  </>
-                ) : (
-                  <>
-                    <WifiOff className="w-3.5 h-3.5" />
-                    Desktop / Manual Card UID Mode
-                  </>
-                )}
-              </div>
 
-              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-2">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mb-2">
                 Tap Your Student NFC Card
               </h1>
               <p className="text-sm text-slate-600 max-w-md mx-auto mb-7">
@@ -667,11 +642,10 @@ export default function StudentScanView() {
                   type="button"
                   onClick={handleToggleScan}
                   disabled={isSubmitting}
-                  className={`group relative flex flex-col items-center justify-center w-44 h-44 sm:w-48 sm:h-48 rounded-full transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-emerald-200 ${
-                    isScanning
-                      ? 'bg-emerald-600 text-white shadow-xl shadow-emerald-600/30 scale-[1.02]'
-                      : 'bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800 border-2 border-emerald-200 shadow-md'
-                  } disabled:opacity-60`}
+                  className={`group relative flex flex-col items-center justify-center w-44 h-44 sm:w-48 sm:h-48 rounded-full transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-emerald-200 ${isScanning
+                    ? 'bg-emerald-600 text-white shadow-xl shadow-emerald-600/30 scale-[1.02]'
+                    : 'bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800 border-2 border-emerald-200 shadow-md'
+                    } disabled:opacity-60`}
                 >
                   {isScanning && (
                     <>
@@ -685,9 +659,8 @@ export default function StudentScanView() {
                       <Loader2 className="w-12 h-12 animate-spin mb-2" />
                     ) : (
                       <Nfc
-                        className={`w-12 h-12 mb-2 transition-transform group-hover:scale-105 ${
-                          isScanning ? 'text-white' : 'text-emerald-600'
-                        }`}
+                        className={`w-12 h-12 mb-2 transition-transform group-hover:scale-105 ${isScanning ? 'text-white' : 'text-emerald-600'
+                          }`}
                       />
                     )}
                     <span className="text-sm font-bold leading-snug">
@@ -700,9 +673,8 @@ export default function StudentScanView() {
                             : 'Activate NFC Scanner'}
                     </span>
                     <span
-                      className={`text-[11px] mt-1 font-medium ${
-                        isScanning ? 'text-emerald-100' : 'text-emerald-600'
-                      }`}
+                      className={`text-[11px] mt-1 font-medium ${isScanning ? 'text-emerald-100' : 'text-emerald-600'
+                        }`}
                     >
                       {isScanning
                         ? 'Auto-Ready for Next Scan'
@@ -710,22 +682,6 @@ export default function StudentScanView() {
                     </span>
                   </div>
                 </button>
-              </div>
-
-              {/* Live Status Banner */}
-              <div
-                className={`rounded-2xl px-4 py-3 text-sm font-medium border mb-6 flex items-center justify-center gap-2 ${
-                  errorMessage
-                    ? 'bg-rose-50 text-rose-700 border-rose-200'
-                    : isScanning
-                      ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                }`}
-              >
-                {isScanning && !errorMessage ? (
-                  <Smartphone className="w-4 h-4 shrink-0 text-emerald-600" />
-                ) : null}
-                <span>{errorMessage || statusMessage}</span>
               </div>
 
               {/* Manual / Desktop Fallback Card UID Input */}

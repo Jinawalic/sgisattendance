@@ -386,11 +386,11 @@ export default function DirectoryView() {
             </button>
 
             <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/25">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center">
                 <Pencil className="w-5 h-5" />
               </div>
               <div className="min-w-0 pr-8">
-                <h3 className="font-extrabold text-lg sm:text-xl text-slate-900 truncate">
+                <h3 className="font-bold text-lg sm:text-xl text-slate-900 truncate">
                   Edit Student Profile
                 </h3>
                 <p className="text-xs text-slate-500 font-medium truncate">
@@ -580,7 +580,7 @@ export default function DirectoryView() {
                 <button
                   type="submit"
                   disabled={isSavingEdit}
-                  className="px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white rounded-xl shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+                  className="px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white rounded-xl transition-all cursor-pointer"
                 >
                   {isSavingEdit ? 'Saving...' : 'Save Changes'}
                 </button>
@@ -607,7 +607,7 @@ export default function DirectoryView() {
                 <Trash2 className="w-5 h-5" />
               </div>
               <div className="min-w-0 pr-6">
-                <h3 className="font-extrabold text-base text-slate-900">
+                <h3 className="font-bold text-base text-slate-900">
                   Delete Student Record?
                 </h3>
                 <p className="text-xs text-slate-500">
