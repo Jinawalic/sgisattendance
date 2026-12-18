@@ -76,7 +76,7 @@ interface AttendanceContextType {
   updateAttendanceStatus: (
     studentId: string,
     status: 'on_time' | 'late' | 'checked_out' | 'not_scanned'
-  ) => void;
+  ) => Promise<AttendanceRecord>;
   enrollStudent: (data: EnrollStudentInput) => Promise<Student>;
   bulkEnrollStudents: (rows: EnrollStudentInput[]) => Promise<Student[]>;
   updateStudent: (studentId: string, data: Partial<Student>) => Promise<Student>;
@@ -91,9 +91,17 @@ interface AttendanceContextType {
   clearToast: () => void;
   isAuthenticated: boolean;
   isAuthReady: boolean;
+  adminId: string;
   adminUsername: string;
+  adminRole: string;
   login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
-  logout: () => void;
+  updateAdminProfile: (data: {
+    username: string;
+    role: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }) => Promise<{ id: string; username: string; role: string }>;
+  logout: () => Promise<void>;
 }
 
 const AttendanceContext = createContext<AttendanceContextType | undefined>(undefined);
@@ -108,26 +116,63 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const [adminId, setAdminId] = useState('');
   const [adminUsername, setAdminUsername] = useState('Gate Administrator');
+  const [adminRole, setAdminRole] = useState('admin');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    try {
-      const saved =
-        window.localStorage.getItem('smartgate_auth') ||
-        window.sessionStorage.getItem('smartgate_auth');
-      if (saved) {
-        const parsed = JSON.parse(saved) as { username?: string };
-        setIsAuthenticated(true);
-        if (parsed.username) {
-          setAdminUsername(parsed.username);
+    let active = true;
+
+    async function hydrateAuth() {
+      try {
+        const saved =
+          window.localStorage.getItem('smartgate_auth') ||
+          window.sessionStorage.getItem('smartgate_auth');
+        if (saved) {
+          const parsed = JSON.parse(saved) as {
+            id?: string;
+            username?: string;
+            role?: string;
+          };
+          setIsAuthenticated(true);
+          if (parsed.id) setAdminId(parsed.id);
+          if (parsed.username) setAdminUsername(parsed.username);
+          if (parsed.role) setAdminRole(parsed.role);
+
+          const params = new URLSearchParams();
+          if (parsed.id) params.set('id', parsed.id);
+          if (parsed.username) params.set('username', parsed.username);
+
+          const profileRes = await fetch(
+            `/api/auth/profile${params.toString() ? `?${params.toString()}` : ''}`,
+            { cache: 'no-store' }
+          );
+          if (profileRes.ok && active) {
+            const profileData = (await profileRes.json()) as {
+              ok?: boolean;
+              user?: { id: string; username: string; role: string };
+            };
+            if (profileData.ok && profileData.user) {
+              setAdminId(profileData.user.id);
+              setAdminUsername(profileData.user.username);
+              setAdminRole(profileData.user.role);
+            }
+          }
+        }
+      } catch {
+        // Ignore storage or offline errors
+      } finally {
+        if (active) {
+          setIsAuthReady(true);
         }
       }
-    } catch {
-      // Ignore storage parsing errors
-    } finally {
-      setIsAuthReady(true);
     }
+
+    void hydrateAuth();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const showToast = useCallback(
@@ -177,10 +222,13 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
       const authenticatedUser = body.user.username;
       setIsAuthenticated(true);
+      setAdminId(body.user.id);
       setAdminUsername(authenticatedUser);
+      setAdminRole(body.user.role || 'admin');
 
       if (typeof window !== 'undefined') {
         const payload = JSON.stringify({
+          id: body.user.id,
           username: authenticatedUser,
           role: body.user.role,
         });
@@ -203,14 +251,92 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     [showToast]
   );
 
-  const logout = useCallback(() => {
-    setIsAuthenticated(false);
-    setAdminUsername('');
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem('smartgate_auth');
-      window.sessionStorage.removeItem('smartgate_auth');
+  const updateAdminProfile = useCallback(
+    async (data: {
+      username: string;
+      role: string;
+      currentPassword?: string;
+      newPassword?: string;
+    }): Promise<{ id: string; username: string; role: string }> => {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: adminId || undefined,
+          currentUsername: adminUsername || undefined,
+          username: data.username.trim(),
+          role: data.role.trim(),
+          currentPassword: data.currentPassword || '',
+          newPassword: data.newPassword || '',
+        }),
+      });
+
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        user?: { id: string; username: string; role: string };
+        message?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !body.ok || !body.user) {
+        const errMsg = body.error || 'Failed to update profile settings.';
+        showToast('Update Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      const updatedUser = body.user;
+      setAdminId(updatedUser.id);
+      setAdminUsername(updatedUser.username);
+      setAdminRole(updatedUser.role);
+
+      if (typeof window !== 'undefined') {
+        const payload = JSON.stringify({
+          id: updatedUser.id,
+          username: updatedUser.username,
+          role: updatedUser.role,
+        });
+        if (window.sessionStorage.getItem('smartgate_auth')) {
+          window.sessionStorage.setItem('smartgate_auth', payload);
+        } else {
+          window.localStorage.setItem('smartgate_auth', payload);
+        }
+      }
+
+      showToast(
+        'Profile Updated',
+        body.message || `Profile settings updated for ${updatedUser.username}.`,
+        'success'
+      );
+
+      return updatedUser;
+    },
+    [adminId, adminUsername, showToast]
+  );
+
+  const logout = useCallback(async (): Promise<void> => {
+    let message = 'You have been signed out of the admin portal.';
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: string;
+      };
+      if (res.ok && data.message) {
+        message = data.message;
+      }
+    } catch {
+      // Proceed with local session clear even if offline
+    } finally {
+      setIsAuthenticated(false);
+      setAdminId('');
+      setAdminUsername('');
+      setAdminRole('');
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('smartgate_auth');
+        window.sessionStorage.removeItem('smartgate_auth');
+      }
+      showToast('Signed Out', message, 'success');
     }
-  }, []);
+  }, [showToast]);
 
   // Web NFC state
   const [isNfcListening, setIsNfcListening] = useState(false);
@@ -625,96 +751,72 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     }
   }, [isNfcListening, handleCardTap]);
 
-  // Manual Attendance / Status Update from Dashboard Table
+  // Manual Attendance / Status Update from Dashboard Table (Dynamic DB + Toast)
   const updateAttendanceStatus = useCallback(
-    (
+    async (
       studentId: string,
       status: 'on_time' | 'late' | 'checked_out' | 'not_scanned'
-    ) => {
+    ): Promise<AttendanceRecord> => {
       const student = students.find((s) => s.id === studentId);
-      if (!student) return;
+      const studentName = student?.fullName || 'Student';
 
-      const now = new Date();
-      const timeFormatted = getCurrentTimeFormatted(now);
+      const res = await fetch(
+        `/api/attendance/${encodeURIComponent(studentId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        }
+      );
+
+      const data = (await res.json().catch(() => ({}))) as {
+        record?: AttendanceRecord;
+        error?: string;
+      };
+
+      if (!res.ok || !data.record) {
+        const errMsg = data.error || 'Failed to update attendance record.';
+        showToast('Attendance Update Failed', errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      const savedRecord = data.record;
 
       setAttendance((prev) => {
-        const idx = prev.findIndex((a) => a.studentId === studentId);
-        const existing = idx !== -1 ? prev[idx] : null;
-
-        let nextRecord: AttendanceRecord;
-
-        if (status === 'not_scanned') {
-          nextRecord = {
-            id: existing ? existing.id : `att-${Date.now()}`,
-            studentId,
-            date: new Date().toISOString().split('T')[0],
-            timeIn: null,
-            signInStatus: 'not_scanned',
-            timeOut: null,
-            campusStatus: 'absent',
-            whatsAppStatus: 'pending',
-          };
-        } else if (status === 'checked_out') {
-          nextRecord = {
-            id: existing ? existing.id : `att-${Date.now()}`,
-            studentId,
-            date: new Date().toISOString().split('T')[0],
-            timeIn: existing?.timeIn || timeFormatted,
-            timeInRaw: existing?.timeInRaw || now.toISOString(),
-            signInStatus:
-              existing?.signInStatus && existing.signInStatus !== 'not_scanned'
-                ? existing.signInStatus
-                : 'on_time',
-            timeOut: existing?.timeOut || timeFormatted,
-            timeOutRaw: existing?.timeOutRaw || now.toISOString(),
-            campusStatus: 'checked_out',
-            whatsAppStatus: 'out_sent',
-            lastMessagePreview: `Departure alert dispatched to ${student.parentName} (${displayFormattedPhone(student.parentPhone)}).`,
-          };
-        } else {
-          // 'on_time' or 'late'
-          nextRecord = {
-            id: existing ? existing.id : `att-${Date.now()}`,
-            studentId,
-            date: new Date().toISOString().split('T')[0],
-            timeIn: existing?.timeIn || timeFormatted,
-            timeInRaw: existing?.timeInRaw || now.toISOString(),
-            signInStatus: status,
-            timeOut: null,
-            campusStatus: 'in_school',
-            whatsAppStatus: 'in_sent',
-            lastMessagePreview: `Arrival alert dispatched to ${student.parentName} (${displayFormattedPhone(student.parentPhone)}).`,
-          };
+        const exists = prev.some((a) => a.studentId === studentId);
+        if (exists) {
+          return prev.map((a) => (a.studentId === studentId ? savedRecord : a));
         }
-
-        if (idx !== -1) {
-          const updated = [...prev];
-          updated[idx] = nextRecord;
-          return updated;
-        }
-        return [nextRecord, ...prev];
+        return [savedRecord, ...prev];
       });
 
       if (status !== 'not_scanned') {
         setLastScannedStudentId(studentId);
       }
 
-      void fetch(`/api/attendance/${encodeURIComponent(studentId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.record) {
-            setAttendance((prev) =>
-              prev.map((a) => (a.studentId === studentId ? data.record : a))
-            );
-          }
-        })
-        .catch(() => {});
+      if (status === 'not_scanned') {
+        showToast(
+          'Attendance Cleared',
+          `Cleared today's attendance record for ${studentName}.`,
+          'success'
+        );
+      } else if (status === 'checked_out') {
+        showToast(
+          'Sign-Out Recorded',
+          `${studentName} has been signed out at ${savedRecord.timeOut || 'now'}.`,
+          'success'
+        );
+      } else {
+        showToast(
+          'Sign-In Recorded',
+          `${studentName} has been marked ${status === 'late' ? 'Late' : 'On-Time'} at ${savedRecord.timeIn || 'now'}.`,
+          'success'
+        );
+      }
+
+      return savedRecord;
     },
-    [students]
+    [students, showToast]
   );
 
   // Student Enrollment (Prisma API + Success Toast)
@@ -1036,8 +1138,11 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
         clearToast,
         isAuthenticated,
         isAuthReady,
+        adminId,
         adminUsername,
+        adminRole,
         login,
+        updateAdminProfile,
         logout,
       }}
     >

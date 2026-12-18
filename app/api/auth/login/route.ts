@@ -1,11 +1,18 @@
+import { cookies } from 'next/headers';
 import { getPrisma } from '@/lib/prisma';
-import { ensureAdminSeeded, verifyPassword } from '@/lib/auth';
+import {
+  ADMIN_SESSION_COOKIE,
+  ensureAdminSeeded,
+  signAdminSession,
+  verifyPassword,
+} from '@/lib/auth';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
+    const rememberMe = body.rememberMe !== false;
 
     if (!username || !password) {
       return Response.json(
@@ -33,6 +40,25 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    const maxAgeSeconds = rememberMe ? 60 * 60 * 24 * 30 : 60 * 60 * 12;
+    const token = signAdminSession(
+      {
+        id: admin.id,
+        username: admin.username,
+        role: admin.role,
+      },
+      maxAgeSeconds
+    );
+
+    const cookieStore = await cookies();
+    cookieStore.set(ADMIN_SESSION_COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: maxAgeSeconds,
+    });
 
     return Response.json({
       ok: true,

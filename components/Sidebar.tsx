@@ -38,16 +38,14 @@ export default function Sidebar({
   const {
     kpiStats,
     logout,
-    showToast,
   } = useAttendance();
 
   const pathname = usePathname();
   const router = useRouter();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     onCloseMobile();
-    logout();
-    showToast('Signed Out', 'You have been signed out of the admin portal.', 'success');
+    await logout();
     router.push('/login');
   };
 

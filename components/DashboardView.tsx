@@ -17,9 +17,21 @@ import {
   Check,
   Radio,
   RotateCcw,
+  X,
 } from 'lucide-react';
-import { CLASS_OPTIONS, getFormattedDate } from '@/lib/mock-data';
+import {
+  CLASS_OPTIONS,
+  evaluatePunctuality,
+  getFormattedDate,
+} from '@/lib/mock-data';
 import { AttendanceRecord, Student } from '@/types/attendance';
+
+interface PendingAttendanceAction {
+  student: Student;
+  record: AttendanceRecord;
+  kind: 'sign_in' | 'sign_out' | 'clear';
+  targetStatus: ManualStatus;
+}
 
 interface DashboardViewProps {
   onViewWhatsAppMessage?: (title: string, phone: string, text: string) => void;
@@ -41,7 +53,6 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
     lastScannedStudentId,
     exportCsv,
     setIsEnrollModalOpen,
-    handleCardTap,
     updateAttendanceStatus,
   } = useAttendance();
 
@@ -49,6 +60,9 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
   const [selectedClass, setSelectedClass] = useState<string>('ALL');
   const [dateDisplay, setDateDisplay] = useState('Thursday, 26 November 2026');
   const [openMenu, setOpenMenu] = useState<OpenMenuState | null>(null);
+  const [pendingAction, setPendingAction] =
+    useState<PendingAttendanceAction | null>(null);
+  const [isUpdatingAction, setIsUpdatingAction] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -476,36 +490,46 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
             <button
               type="button"
               onClick={() => {
-                if (activeMenuData.student.nfcCardUid) {
-                  handleCardTap(activeMenuData.student.nfcCardUid);
-                } else {
-                  updateAttendanceStatus(
-                    activeMenuData.student.id,
-                    !activeMenuData.record.timeIn ? 'on_time' : 'checked_out'
-                  );
-                }
+                setPendingAction({
+                  student: activeMenuData.student,
+                  record: activeMenuData.record,
+                  kind: 'sign_in',
+                  targetStatus: evaluatePunctuality(new Date()),
+                });
                 setOpenMenu(null);
               }}
               className="w-full px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <Radio className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>
-                {!activeMenuData.record.timeIn
-                  ? activeMenuData.student.nfcCardUid
-                    ? 'Mark Sign In (Tap NFC)'
-                    : 'Mark Sign In'
-                  : !activeMenuData.record.timeOut
-                    ? activeMenuData.student.nfcCardUid
-                      ? 'Mark Sign Out (Tap NFC)'
-                      : 'Mark Sign Out'
-                    : 'Tap NFC Card'}
-              </span>
+              <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Mark Sign In</span>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                updateAttendanceStatus(activeMenuData.student.id, 'not_scanned');
+                setPendingAction({
+                  student: activeMenuData.student,
+                  record: activeMenuData.record,
+                  kind: 'sign_out',
+                  targetStatus: 'checked_out',
+                });
+                setOpenMenu(null);
+              }}
+              className="w-full px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-800 flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>Mark Sign Out</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPendingAction({
+                  student: activeMenuData.student,
+                  record: activeMenuData.record,
+                  kind: 'clear',
+                  targetStatus: 'not_scanned',
+                });
                 setOpenMenu(null);
               }}
               className="w-full px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition-colors cursor-pointer"
@@ -521,6 +545,115 @@ export default function DashboardView({ onViewWhatsAppMessage: _onViewWhatsAppMe
               Status
             </p>
 
+          </div>
+        </div>
+      )}
+
+      {/* Attendance Action Confirmation Modal */}
+      {pendingAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl p-6 relative">
+            <button
+              type="button"
+              onClick={() => !isUpdatingAction && setPendingAction(null)}
+              aria-label="Close attendance confirmation"
+              className="absolute right-4 top-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  pendingAction.kind === 'clear'
+                    ? 'bg-amber-100 text-amber-600'
+                    : pendingAction.kind === 'sign_out'
+                      ? 'bg-blue-100 text-blue-600'
+                      : 'bg-emerald-100 text-emerald-600'
+                }`}
+              >
+                {pendingAction.kind === 'clear' ? (
+                  <RotateCcw className="w-5 h-5" />
+                ) : pendingAction.kind === 'sign_out' ? (
+                  <LogOut className="w-5 h-5" />
+                ) : (
+                  <Radio className="w-5 h-5" />
+                )}
+              </div>
+              <div className="min-w-0 pr-6">
+                <h3 className="font-bold text-base text-slate-900">
+                  {pendingAction.kind === 'clear'
+                    ? "Clear Today's Attendance?"
+                    : pendingAction.kind === 'sign_out'
+                      ? 'Confirm Student Sign-Out?'
+                      : 'Confirm Student Sign-In?'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {pendingAction.kind === 'clear'
+                    ? "This will reset today's Time In and Time Out record for this student."
+                    : pendingAction.kind === 'sign_out'
+                      ? "This will record the student's departure time and notify the parent."
+                      : "This will record the student's arrival time and notify the parent."}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              <p
+                className="text-sm font-bold text-slate-900 truncate"
+                title={pendingAction.student.fullName}
+              >
+                {pendingAction.student.fullName}
+              </p>
+              <p className="text-xs text-slate-500 font-mono">
+                {pendingAction.student.admissionNumber} •{' '}
+                {pendingAction.student.className}
+              </p>
+            </div>
+
+            <div className="mt-5 flex flex-col-reverse sm:flex-row items-stretch sm:items-center sm:justify-end gap-2 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                disabled={isUpdatingAction}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingAction}
+                onClick={async () => {
+                  setIsUpdatingAction(true);
+                  try {
+                    await updateAttendanceStatus(
+                      pendingAction.student.id,
+                      pendingAction.targetStatus
+                    );
+                    setPendingAction(null);
+                  } catch {
+                    // Error toast already handled in context
+                  } finally {
+                    setIsUpdatingAction(false);
+                  }
+                }}
+                className={`px-4 py-2 text-xs font-bold text-white rounded-xl shadow-sm transition-colors cursor-pointer disabled:opacity-60 ${
+                  pendingAction.kind === 'clear'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : pendingAction.kind === 'sign_out'
+                      ? 'bg-blue-600 hover:bg-blue-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {isUpdatingAction
+                  ? 'Updating...'
+                  : pendingAction.kind === 'clear'
+                    ? 'Yes, Clear Attendance'
+                    : pendingAction.kind === 'sign_out'
+                      ? 'Confirm Sign Out'
+                      : 'Confirm Sign In'}
+              </button>
+            </div>
           </div>
         </div>
       )}

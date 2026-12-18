@@ -130,8 +130,8 @@ export async function PATCH(
         existing?.signInStatus && existing.signInStatus !== 'not_scanned'
           ? existing.signInStatus
           : 'on_time';
-      timeOut = existing?.timeOut || timeFormatted;
-      timeOutRaw = existing?.timeOutRaw || now.toISOString();
+      timeOut = timeFormatted;
+      timeOutRaw = now.toISOString();
       campusStatus = 'checked_out';
 
       preview = buildCustomWhatsAppMessage({
