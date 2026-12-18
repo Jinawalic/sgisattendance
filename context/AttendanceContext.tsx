@@ -792,6 +792,10 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
       if (status !== 'not_scanned') {
         setLastScannedStudentId(studentId);
+      } else {
+        setLastScanResult((prev) =>
+          prev?.student?.id === studentId ? null : prev
+        );
       }
 
       if (status === 'not_scanned') {

@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import type { PrismaClient } from '@/lib/generated/prisma/client';
 import type {
   Student,
   WhatsAppAlertStatus,
@@ -10,8 +12,38 @@ export interface NormalizedWhatsAppPhone {
   formatted: string;
 }
 
+const DOUBLE_TAP_WINDOW_MS = 3000;
+const recentDispatchTimestamps = new Map<string, number>();
+
+export function clearRecentScanDedupeForStudent(studentId: string): void {
+  for (const key of recentDispatchTimestamps.keys()) {
+    if (key.startsWith(`${studentId}:`)) {
+      recentDispatchTimestamps.delete(key);
+    }
+  }
+}
+
+export function clearAllRecentScanDedupe(): void {
+  recentDispatchTimestamps.clear();
+}
+
+function isAccidentalDoubleTap(
+  studentId: string,
+  type: 'sign_in' | 'sign_out'
+): boolean {
+  const key = `${studentId}:${type}`;
+  const now = Date.now();
+  const previousAt = recentDispatchTimestamps.get(key);
+  if (previousAt && now - previousAt < DOUBLE_TAP_WINDOW_MS) {
+    return true;
+  }
+  recentDispatchTimestamps.set(key, now);
+  return false;
+}
+
 /**
  * Normalizes Nigerian or international phone inputs into E.164 and wa.me digits.
+ * Example: 08031234567 -> 2348031234567
  */
 export function normalizeWhatsAppPhone(
   rawInput: string | null | undefined
@@ -56,13 +88,38 @@ function getLagosDateString(dateObj: Date = new Date()): string {
     map[part.type] = part.value;
   }
 
-  return `${map.day || '01'}/${map.month || '01'}/${
-    map.year || dateObj.getUTCFullYear()
-  }`;
+  return `${map.day || '01'}/${map.month || '01'}/${map.year || dateObj.getUTCFullYear()
+    }`;
+}
+
+export function getLagosTodayUtc(dateObj: Date = new Date()): {
+  todayStr: string;
+  todayDate: Date;
+} {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(dateObj);
+
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    map[part.type] = part.value;
+  }
+
+  const year = map.year || String(dateObj.getUTCFullYear());
+  const month = map.month || String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+  const day = map.day || String(dateObj.getUTCDate()).padStart(2, '0');
+  const todayStr = `${year}-${month}-${day}`;
+  return {
+    todayStr,
+    todayDate: new Date(`${todayStr}T00:00:00.000Z`),
+  };
 }
 
 /**
- * Builds the customized WhatsApp message for Seed of Glory International Schools.
+ * Builds the customized WhatsApp message preview for Seed of Glory International Schools.
  */
 export function buildCustomWhatsAppMessage(params: {
   type: 'sign_in' | 'sign_out';
@@ -138,20 +195,24 @@ export interface ForwardWhatsAppResult {
 }
 
 /**
- * Forwards a customized attendance alert to the parent's registered WhatsApp number.
- * Supports:
- * 1) Meta WhatsApp Cloud API (`WHATSAPP_CLOUD_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`)
- * 2) Custom WhatsApp Gateway Webhook (`WHATSAPP_WEBHOOK_URL` + optional `WHATSAPP_WEBHOOK_TOKEN`)
- * 3) Pre-filled `wa.me` forwarding link fallback when API credentials are not set.
+ * Sends a WhatsApp notification for a single attendance event using Meta Cloud API (`attendance_alert`).
  */
 export async function forwardWhatsAppNotification(params: {
+  eventId?: string;
   type: 'sign_in' | 'sign_out';
   student: Student;
   timeFormatted: string;
   dateFormatted?: string;
   punctualityStatus?: 'on_time' | 'late';
 }): Promise<ForwardWhatsAppResult> {
-  const { type, student, timeFormatted, dateFormatted, punctualityStatus } = params;
+  const {
+    eventId = crypto.randomUUID(),
+    type,
+    student,
+    timeFormatted,
+    dateFormatted,
+    punctualityStatus,
+  } = params;
 
   const messageText = buildCustomWhatsAppMessage({
     type,
@@ -166,7 +227,7 @@ export async function forwardWhatsAppNotification(params: {
 
   if (!normalizedPhone) {
     console.log(
-      `[WhatsApp] Skipped notification for ${student.fullName}: parent_phone is empty.`
+        `[WhatsApp][${eventId}] Skipped notification for ${student.fullName}: parent_phone is empty.`
     );
     return {
       whatsAppStatus: 'failed',
@@ -181,9 +242,8 @@ export async function forwardWhatsAppNotification(params: {
     };
   }
 
-  const whatsappUrl = `https://wa.me/${
-    normalizedPhone.waDigits
-  }?text=${encodeURIComponent(messageText)}`;
+  const whatsappUrl = `https://wa.me/${normalizedPhone.waDigits
+    }?text=${encodeURIComponent(messageText)}`;
 
   const templateStatus = type === 'sign_in' ? 'arrived at' : 'left';
   const templateTime = timeFormatted.trim().replace(/^0(?=\d:)/, '');
@@ -246,13 +306,20 @@ export async function forwardWhatsAppNotification(params: {
         }
       );
 
-      const data = (await response.json().catch(() => ({}))) as {
+      const rawResponseText = await response.text().catch(() => '');
+      let data: {
         messages?: Array<{ id?: string }>;
         error?: { message?: string };
-      };
+    } = { };
+    try {
+      data = rawResponseText ? JSON.parse(rawResponseText) : {};
+    } catch {
+      data = {};
+    }
 
-      if (response.ok) {
-        console.log('[WhatsApp] attendance_alert sent successfully:', {
+    if (response.ok) {
+        console.log(`[WhatsApp][${eventId}] attendance_alert sent successfully:`, {
+          eventId,
           to: normalizedPhone.waDigits,
           parentName: recipientName,
           studentName: student.fullName,
@@ -276,140 +343,226 @@ export async function forwardWhatsAppNotification(params: {
 
       const errorDetail =
         data.error?.message ||
+        rawResponseText ||
         `WhatsApp Cloud API responded with status ${response.status}`;
-      console.log('[WhatsApp] attendance_alert API error:', {
-        to: normalizedPhone.waDigits,
-        statusCode: response.status,
-        error: errorDetail,
-        response: data,
-      });
+        console.error(`[WhatsApp][${eventId}] Meta API failure:`, {
+          eventId,
+          to: normalizedPhone.waDigits,
+          httpStatus: response.status,
+          metaResponse: data,
+          rawResponse: rawResponseText,
+        });
 
-      return {
-        whatsAppStatus: 'failed',
-        delivery: {
-          delivered: false,
-          mode: 'failed',
-          recipientName,
-          recipientPhone: normalizedPhone.e164,
-          messageText,
-          whatsappUrl,
-          error: errorDetail,
-        },
-      };
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error
-          ? error.message
-          : 'Failed to reach WhatsApp Cloud API';
-      console.log('[WhatsApp] attendance_alert request failed:', {
-        to: normalizedPhone.waDigits,
-        error: errorMessage,
-      });
-      return {
-        whatsAppStatus: 'failed',
-        delivery: {
-          delivered: false,
-          mode: 'failed',
-          recipientName,
-          recipientPhone: normalizedPhone.e164,
-          messageText,
-          whatsappUrl,
-          error: errorMessage,
-        },
-      };
-    }
-  } else {
-    console.log(
-      '[WhatsApp] WHATSAPP_TOKEN is not configured; skipping Meta Cloud API send.'
-    );
-  }
-
-  // 2. Custom WhatsApp Gateway / Webhook (Termii, UltraMsg, Twilio bridge, n8n, etc.)
-  const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
-  const webhookToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
-
-  if (webhookUrl) {
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (webhookToken) {
-        headers.Authorization = `Bearer ${webhookToken}`;
-      }
-
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          event: type,
-          to: normalizedPhone.e164,
-          waDigits: normalizedPhone.waDigits,
-          recipientName,
-          studentName: student.fullName,
-          className: student.className,
-          admissionNumber: student.admissionNumber,
-          time: timeFormatted,
-          date: dateFormatted || getLagosDateString(),
-          message: messageText,
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (response.ok) {
         return {
-          whatsAppStatus: type === 'sign_in' ? 'in_sent' : 'out_sent',
+          whatsAppStatus: 'failed',
           delivery: {
-            delivered: true,
-            mode: 'webhook',
+            delivered: false,
+            mode: 'failed',
             recipientName,
             recipientPhone: normalizedPhone.e164,
             messageText,
             whatsappUrl,
+            error: errorDetail,
           },
         };
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : 'Failed to reach WhatsApp Cloud API';
+          console.error(`[WhatsApp][${eventId}] attendance_alert request exception:`, {
+            eventId,
+            to: normalizedPhone.waDigits,
+            error,
+          });
+          return {
+            whatsAppStatus: 'failed',
+            delivery: {
+              delivered: false,
+              mode: 'failed',
+              recipientName,
+              recipientPhone: normalizedPhone.e164,
+              messageText,
+              whatsappUrl,
+              error: errorMessage,
+            },
+          };
+        }
+  } else {
+    console.error(
+            `[WhatsApp][${eventId}] WHATSAPP_TOKEN is not configured; cannot send WhatsApp message.`
+          );
       }
 
+      // 2. Custom WhatsApp Gateway / Webhook (optional if configured)
+      const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
+      const webhookToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
+
+      if (webhookUrl) {
+        try {
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+          };
+          if (webhookToken) {
+            headers.Authorization = `Bearer ${webhookToken}`;
+          }
+
+          const response = await fetch(webhookUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              eventId,
+              event: type,
+              to: normalizedPhone.e164,
+              waDigits: normalizedPhone.waDigits,
+              recipientName,
+              studentName: student.fullName,
+              className: student.className,
+              admissionNumber: student.admissionNumber,
+              time: timeFormatted,
+              date: dateFormatted || getLagosDateString(),
+              message: messageText,
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+
+          if (response.ok) {
+            console.log(`[WhatsApp][${eventId}] Webhook dispatched successfully:`, {
+              eventId,
+              to: normalizedPhone.e164,
+              event: type,
+            });
+            return {
+              whatsAppStatus: type === 'sign_in' ? 'in_sent' : 'out_sent',
+              delivery: {
+                delivered: true,
+                mode: 'webhook',
+                recipientName,
+                recipientPhone: normalizedPhone.e164,
+                messageText,
+                whatsappUrl,
+              },
+            };
+          }
+
+          const webhookBody = await response.text().catch(() => '');
+          console.error(`[WhatsApp][${eventId}] Webhook error:`, {
+            eventId,
+            status: response.status,
+            body: webhookBody,
+          });
+          return {
+            whatsAppStatus: 'failed',
+            delivery: {
+              delivered: false,
+              mode: 'failed',
+              recipientName,
+              recipientPhone: normalizedPhone.e164,
+              messageText,
+              whatsappUrl,
+              error: `WhatsApp webhook responded with status ${response.status}`,
+            },
+          };
+        } catch (error) {
+          console.error(`[WhatsApp][${eventId}] Webhook exception:`, {
+            eventId,
+            error,
+          });
+          return {
+            whatsAppStatus: 'failed',
+            delivery: {
+              delivered: false,
+              mode: 'failed',
+              recipientName,
+              recipientPhone: normalizedPhone.e164,
+              messageText,
+              whatsappUrl,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : 'Failed to reach WhatsApp webhook',
+            },
+          };
+        }
+      }
+
+      // 3. Direct link fallback / unconfigured token state (never mark as sent)
       return {
         whatsAppStatus: 'failed',
         delivery: {
           delivered: false,
-          mode: 'failed',
+          mode: 'wa_link',
           recipientName,
           recipientPhone: normalizedPhone.e164,
           messageText,
           whatsappUrl,
-          error: `WhatsApp webhook responded with status ${response.status}`,
-        },
-      };
-    } catch (error) {
-      return {
-        whatsAppStatus: 'failed',
-        delivery: {
-          delivered: false,
-          mode: 'failed',
-          recipientName,
-          recipientPhone: normalizedPhone.e164,
-          messageText,
-          whatsappUrl,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Failed to reach WhatsApp webhook',
+          error: 'WHATSAPP_TOKEN is not configured.',
         },
       };
     }
-  }
 
-  // 3. Direct WhatsApp link fallback when server API credentials are not configured yet
-  return {
-    whatsAppStatus: 'pending',
-    delivery: {
-      delivered: false,
-      mode: 'wa_link',
-      recipientName,
-      recipientPhone: normalizedPhone.e164,
-      messageText,
-      whatsappUrl,
-    },
-  };
-}
+    /**
+     * Shared attendance-event WhatsApp dispatcher used by BOTH NFC scans and manual admin marks.
+     * - Uses a unique eventId per attendance event (never "once per student per day")
+     * - Guards only against accidental duplicate fires within 3 seconds for the exact same event
+     * - Updates DB row safely only if that row still belongs to this eventTimestampRaw (so cleared rows are never overwritten)
+     */
+    export async function dispatchAttendanceWhatsAppEvent(params: {
+      prisma: PrismaClient;
+      recordId: string;
+      eventId: string;
+      eventTimestampRaw: string;
+      type: 'sign_in' | 'sign_out';
+      student: Student;
+      timeFormatted: string;
+      dateFormatted: string;
+      punctualityStatus?: 'on_time' | 'late';
+    }): Promise<ForwardWhatsAppResult | null> {
+      const {
+        prisma,
+        recordId,
+        eventId,
+        eventTimestampRaw,
+        type,
+        student,
+        timeFormatted,
+        dateFormatted,
+        punctualityStatus,
+      } = params;
+
+      if (isAccidentalDoubleTap(student.id, type)) {
+        console.log(
+          `[WhatsApp][${eventId}] Suppressed accidental double-fire within 3s for ${student.fullName} (${type}).`
+        );
+        return null;
+      }
+
+      const forwarded = await forwardWhatsAppNotification({
+        eventId,
+        type,
+        student,
+        timeFormatted,
+        dateFormatted,
+        punctualityStatus,
+      });
+
+      // Update only if the DB record still belongs to this exact event (not cleared/replaced in the meantime)
+      await prisma.attendanceRecord.updateMany({
+        where: {
+          id: recordId,
+          ...(type === 'sign_in'
+            ? { timeInRaw: eventTimestampRaw }
+            : { timeOutRaw: eventTimestampRaw }),
+        },
+        data: {
+          whatsAppStatus: forwarded.whatsAppStatus,
+          ...(forwarded.whatsAppStatus === 'failed' && forwarded.delivery.error
+            ? {
+              lastMessagePreview: `[WhatsApp Failed] ${forwarded.delivery.error}`,
+            }
+            : {}),
+        },
+      });
+
+      return forwarded;
+    }
