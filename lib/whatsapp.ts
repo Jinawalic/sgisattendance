@@ -259,7 +259,7 @@ export async function forwardWhatsAppNotification(params: {
     .replace(/^Bearer\s+/i, '')
     .trim();
   const phoneNumberId =
-    process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '1570491272804793';
+    process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '1554159724440602';
   const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || 'v21.0';
 
   if (cloudToken) {
